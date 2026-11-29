@@ -9,22 +9,20 @@ import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.ChunkEvent;
 
-@Mod(modid = "jukebox_playlists", name = "Jukebox Playlists", version = "1.1.0",
+@Mod(modid = "jukebox_playlists", name = "Jukebox Playlists", version = "1.1.1",
         acceptedMinecraftVersions = "[1.7.10]", acceptableRemoteVersions = "*")
 public final class JukeboxPlaylistsMod {
     private final Playlists playlists = new Playlists();
 
     @Mod.EventHandler
     public void initialize(FMLPreInitializationEvent event) {
-        if (event.getSide().isServer()) {
-            FMLCommonHandler.instance().bus().register(this);
-            MinecraftForge.EVENT_BUS.register(this);
-        }
+        FMLCommonHandler.instance().bus().register(this);
+        MinecraftForge.EVENT_BUS.register(this);
     }
 
     @SubscribeEvent
     public void chunkLoaded(ChunkEvent.Load event) {
-        playlists.load(event.getChunk());
+        if (event.world instanceof WorldServer) playlists.load(event.getChunk());
     }
 
     @SubscribeEvent

@@ -1,6 +1,5 @@
 package dev.eyecrasher.jukeboxplaylists;
 
-import cpw.mods.fml.relauncher.FMLLaunchHandler;
 import cpw.mods.fml.relauncher.IFMLLoadingPlugin;
 import java.util.Map;
 import net.minecraft.launchwrapper.IClassTransformer;
@@ -15,7 +14,7 @@ import org.objectweb.asm.Opcodes;
 @IFMLLoadingPlugin.TransformerExclusions("dev.eyecrasher.jukeboxplaylists.JukeboxRemovalHook")
 public final class JukeboxRemovalHook implements IFMLLoadingPlugin, IClassTransformer {
     @Override public String[] getASMTransformerClass() {
-        return FMLLaunchHandler.side().isServer() ? new String[]{getClass().getName()} : null;
+        return new String[]{getClass().getName()};
     }
 
     @Override public String getModContainerClass() { return null; }

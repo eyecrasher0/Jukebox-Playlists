@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- Added singleplayer and LAN support for Fabric, Forge and NeoForge. The host runs the playlist, and players can join without the mod.
+
 ## 1.1.0
 
 - Added one plugin for Paper, Purpur, Spigot and Folia, with region scheduling on Folia.
