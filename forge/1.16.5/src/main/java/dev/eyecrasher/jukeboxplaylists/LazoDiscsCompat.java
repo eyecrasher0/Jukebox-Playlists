@@ -4,14 +4,16 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Map;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
-import net.minecraft.world.World;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.World;
 
-/** Optional LazoDiscs 1.0.7 bridge. No audio libraries or mandatory dependency. */
+/** Optional bridge to LazoDiscs. */
 public final class LazoDiscsCompat {
     private static final Api API = findApi();
+    private static final ThreadLocal<PlaylistJukebox> SILENT_RESTORE = new ThreadLocal<>();
 
     private LazoDiscsCompat() {}
 
@@ -19,9 +21,34 @@ public final class LazoDiscsCompat {
         return API != null && !stack.isEmpty() && (Boolean) invoke(API.hasCustomDisc, null, stack);
     }
 
+    public static boolean canAutoPlay(ItemStack stack) {
+        return !isCustom(stack) || allowedWithoutPlayer();
+    }
+
+    private static boolean allowedWithoutPlayer() {
+        return API.canPlay != null && (Boolean) invoke(API.canPlay, null, (Object) null);
+    }
+
+    public static boolean restoringSilently(World level, BlockPos pos) {
+        TileEntity entity = (TileEntity) SILENT_RESTORE.get();
+        return entity != null && entity.getLevel() == level && entity.getBlockPos().equals(pos);
+    }
+
     public static boolean play(PlaylistJukebox box, ItemStack stack) {
         if (!isCustom(stack)) return false;
         TileEntity entity = (TileEntity) box;
+        if (!allowedWithoutPlayer()) {
+            // A failed swap can restore the original stack without replaying it.
+            PlaylistJukebox previous = SILENT_RESTORE.get();
+            SILENT_RESTORE.set(box);
+            try {
+                invoke(API.setDisc, entity, stack);
+            } finally {
+                if (previous == null) SILENT_RESTORE.remove();
+                else SILENT_RESTORE.set(previous);
+            }
+            return true;
+        }
         // LazoDiscs' setter suppresses the underlying vanilla song. Older
         // setters also notify its playback manager themselves.
         invoke(API.setDisc, entity, stack);
@@ -70,11 +97,20 @@ public final class LazoDiscsCompat {
             if (changed == null) throw new NoSuchMethodException("onJukeboxItemChanged");
             return new Api(data.getMethod("hasCustomDisc", ItemStack.class),
                     access.getMethod("lazodiscs$setLazoDiscItem", ItemStack.class),
-                    playback, changed, sourceKey, active, Platform.lazoSetterStartsPlayback());
+                    playback, changed, sourceKey, active, findPermissionCheck(loader), Platform.lazoSetterStartsPlayback());
         } catch (ClassNotFoundException absent) {
             return null;
         } catch (ReflectiveOperationException incompatible) {
-            throw new IllegalStateException("Jukebox Playlists requires the LazoDiscs 1.0.7 playback API", incompatible);
+            throw new IllegalStateException("Jukebox Playlists does not recognize the installed LazoDiscs playback API", incompatible);
+        }
+    }
+
+    private static Method findPermissionCheck(ClassLoader loader) {
+        try {
+            Class<?> permissions = Class.forName("com.eyecrasher.lazodiscs.server.LazoDiscsPermissions", false, loader);
+            return permissions.getMethod("canPlay", PlayerEntity.class);
+        } catch (ClassNotFoundException | NoSuchMethodException unavailable) {
+            return null;
         }
     }
 
@@ -87,19 +123,20 @@ public final class LazoDiscsCompat {
     }
 
     private static final class Api {
-        final Method hasCustomDisc, setDisc, playback, itemChanged;
+        final Method hasCustomDisc, setDisc, playback, itemChanged, canPlay;
         final Constructor<?> sourceKey;
         final Field active;
         final boolean setterStartsPlayback;
 
         Api(Method hasCustomDisc, Method setDisc, Method playback, Method itemChanged,
-            Constructor<?> sourceKey, Field active, boolean setterStartsPlayback) {
+            Constructor<?> sourceKey, Field active, Method canPlay, boolean setterStartsPlayback) {
             this.hasCustomDisc = hasCustomDisc;
             this.setDisc = setDisc;
             this.playback = playback;
             this.itemChanged = itemChanged;
             this.sourceKey = sourceKey;
             this.active = active;
+            this.canPlay = canPlay;
             this.setterStartsPlayback = setterStartsPlayback;
         }
     }

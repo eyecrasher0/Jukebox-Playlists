@@ -122,6 +122,8 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
 
     @Inject(method = "save", at = @At("TAIL"))
     private void playlist$save(net.minecraft.nbt.CompoundTag tag, CallbackInfoReturnable<net.minecraft.nbt.CompoundTag> ci) {
+        Level level = ((BlockEntity) (Object) this).getLevel();
+        if (level == null || Platform.isClient(level)) return;
         if (playlist$cursor >= 0) tag.putInt("playlist_position", playlist$cursor);
         if (playlist$hasCompletion(playlist$current())) tag.putInt("jukebox_playlists:advance_pending", 1);
         tag.putLong("jukebox_playlists:elapsed", playlist$elapsed);

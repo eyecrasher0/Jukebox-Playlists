@@ -27,6 +27,7 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
     @Unique private int playlist$advanceDelay = -1;
     @Unique private ItemStack playlist$finishedItem = ItemStack.EMPTY;
     @Unique private int playlist$finishedCount;
+    @Unique private Object playlist$finishedLazoEntry;
     @Unique private long playlist$elapsed;
 
     @Override public int playlist$position() { return playlist$cursor; }
@@ -64,7 +65,7 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
             // Keep vanilla's one-second gap, including for unavailable URLs;
             // never start a tight retry loop on the audio loader thread.
             if (playlist$advanceDelay > 0) playlist$advanceDelay--;
-            if (playlist$advanceDelay == 0 && LazoDiscsCompat.playing(this)) {
+            if (playlist$advanceDelay == 0 && LazoDiscsCompat.playing(this, playlist$finishedLazoEntry)) {
                 playlist$markFinished(ItemStack.EMPTY, -1);
             }
         } else if (!current.isEmpty() && playlist$advanceDelay < 0 && playlist$elapsed >= 0) {
@@ -84,8 +85,9 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
         }
     }
 
-    @Override public void playlist$customFinished() {
+    @Override public void playlist$customFinished(Object entry) {
         playlist$markFinished(playlist$current(), 20);
+        playlist$finishedLazoEntry = entry;
     }
 
     @Unique
@@ -98,6 +100,7 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
     private void playlist$markFinished(ItemStack record, int delay) {
         boolean pending = playlist$advanceDelay >= 0;
         playlist$advanceDelay = delay;
+        playlist$finishedLazoEntry = null;
         playlist$finishedItem = record;
         playlist$finishedCount = record.getCount();
         if (pending != (delay >= 0)) ((BlockEntity) (Object) this).setChanged();
@@ -117,11 +120,14 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
         playlist$advanceDelay = pending ? (LazoDiscsCompat.isCustom(current) ? 20 : 0) : -1;
         playlist$finishedItem = pending ? current : ItemStack.EMPTY;
         playlist$finishedCount = pending ? current.getCount() : 0;
+        playlist$finishedLazoEntry = null;
         playlist$elapsed = tag.contains("jukebox_playlists:elapsed") ? tag.getLong("jukebox_playlists:elapsed") : 0;
     }
 
     @Inject(method = "save", at = @At("TAIL"))
     private void playlist$save(net.minecraft.nbt.CompoundTag tag, CallbackInfoReturnable<net.minecraft.nbt.CompoundTag> ci) {
+        Level level = ((BlockEntity) (Object) this).getLevel();
+        if (level == null || Platform.isClient(level)) return;
         if (playlist$cursor >= 0) tag.putInt("playlist_position", playlist$cursor);
         if (playlist$hasCompletion(playlist$current())) tag.putInt("jukebox_playlists:advance_pending", 1);
         tag.putLong("jukebox_playlists:elapsed", playlist$elapsed);

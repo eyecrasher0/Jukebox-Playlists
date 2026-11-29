@@ -70,6 +70,7 @@ public final class Playlists {
     }
 
     private static boolean tryPlay(PlaylistJukebox jukebox, ItemStack record, ItemStack previous) {
+        if (!LazoDiscsCompat.canAutoPlay(record)) return false;
         ItemStack installed = playStack(jukebox, record, false);
         if (ItemStack.matches(record, installed)) return true;
         if (!ItemStack.matches(previous, installed)) playStack(jukebox, previous, true);

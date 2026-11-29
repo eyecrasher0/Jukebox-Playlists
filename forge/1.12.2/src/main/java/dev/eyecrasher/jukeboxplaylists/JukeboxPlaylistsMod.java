@@ -4,6 +4,7 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.ChunkDataEvent;
@@ -31,8 +32,11 @@ public final class JukeboxPlaylistsMod {
 
     @SubscribeEvent
     public void tick(TickEvent.WorldTickEvent event) {
-        if (event.phase == TickEvent.Phase.END && event.world instanceof WorldServer) {
-            playlists.tick((WorldServer) event.world);
-        }
+        if (event.phase != TickEvent.Phase.END || !(event.world instanceof WorldServer)) return;
+        WorldServer world = (WorldServer) event.world;
+        MinecraftServer server = world.getMinecraftServer();
+        // The integrated host must receive the first record's one-shot sound.
+        if (!server.isDedicatedServer() && server.getCurrentPlayerCount() == 0) return;
+        playlists.tick(world);
     }
 }

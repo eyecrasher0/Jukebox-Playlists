@@ -3,6 +3,8 @@
 ## 1.1.1
 
 - Added singleplayer and LAN support for Fabric, Forge and NeoForge. The host runs the playlist, and players can join without the mod.
+- Restored the saved track when the host reopens a world on Forge 1.7.10, 1.8.9 and 1.12.2.
+- Playlists honor LazoDiscs playback permissions and recognize track completion on the older LazoDiscs 1.0.8 builds.
 
 ## 1.1.0
 

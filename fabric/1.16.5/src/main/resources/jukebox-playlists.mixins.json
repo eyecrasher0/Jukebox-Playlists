@@ -8,7 +8,9 @@
     "JukeboxMixin",
     "LazoPlaybackMixin",
     "RecordSoundMixin",
-    "SoundEventLocationAccessor",
+    "SoundEventLocationAccessor"
+  ],
+  "server": [
     "LazoLegacyPositionMixin"
   ],
   "injectors": {

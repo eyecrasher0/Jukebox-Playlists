@@ -8,12 +8,20 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Run only after LazoDiscs accepts completion of its current audio source. */
+/** Hooks for silent restoration and accepted LazoDiscs track completion. */
 @Pseudo
 @Mixin(targets = "com.eyecrasher.lazodiscs.server.JukeboxPlaybackManager", remap = false)
 public abstract class LazoPlaybackMixin {
+    @Inject(method = "onJukeboxItemChanged", at = @At("HEAD"), cancellable = true, remap = false)
+    private void playlist$restoreSilently(@Coerce Object world, @Coerce Object position,
+            @Coerce Object stack, String reason, CallbackInfo callback) {
+        if (LazoDiscsCompat.restoringSilently((World) world, (BlockPos) position)) callback.cancel();
+    }
+
     @Redirect(method = "finishAt", at = @At(value = "INVOKE",
             target = "Ljava/util/Map;remove(Ljava/lang/Object;Ljava/lang/Object;)Z"), remap = false)
     private boolean playlist$finished(Map<?, ?> active, Object key, Object value,
