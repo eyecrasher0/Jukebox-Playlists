@@ -2,6 +2,7 @@ package dev.eyecrasher.jukeboxplaylists;
 
 import dev.eyecrasher.jukeboxplaylists.mixin.ContainerLockAccessor;
 import net.minecraft.core.BlockPos;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -63,13 +64,14 @@ public final class Playlists {
             entity.setChanged();
         }
         if (repeat && Platform.isDisc(current)) {
-            tryPlay(jukebox, current, current);
+            return tryPlay(jukebox, current, current);
         }
         return true;
     }
 
     private static boolean tryPlay(PlaylistJukebox jukebox, ItemStack record, ItemStack previous) {
         if (!LazoDiscsCompat.canAutoPlay(record)) return false;
+        if (!record.is(ItemTags.MUSIC_DISCS) && !LazoDiscsCompat.isCustom(record)) return false;
         ItemStack installed = playStack(jukebox, record, false);
         if (ItemStack.matches(record, installed)) return true;
         if (!ItemStack.matches(previous, installed)) playStack(jukebox, previous, true);

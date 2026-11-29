@@ -49,22 +49,13 @@ public final class LazoDiscsCompat {
             }
             return true;
         }
-        // LazoDiscs' setter suppresses the underlying vanilla song. Older
-        // setters also notify its playback manager themselves.
         invoke(API.setDisc, entity, stack);
-        if (!API.setterStartsPlayback) {
-            invoke(API.itemChanged, invoke(API.playback, null),
-                    entity.getLevel(), entity.getBlockPos(), stack, "jukebox-playlists");
-        }
         return true;
     }
 
     public static void finishedRetained(Level level, BlockPos pos, Object source) {
         Object entry = activeEntry(level, pos);
-        if (entry != null && invoke(API.entrySource, entry) == source) finished(level, pos, entry);
-    }
-
-    public static void finished(Level level, BlockPos pos, Object entry) {
+        if (entry == null || invoke(API.entrySource, entry) != source) return;
         // The LazoDiscs callback is dispatched to the Minecraft server thread.
         // Recheck the world: removal/chunk unload must never consume a record.
         BlockEntity entity = level.getBlockEntity(pos);
@@ -101,15 +92,10 @@ public final class LazoDiscsCompat {
             Field active = playback.getReturnType().getDeclaredField("active");
             active.setAccessible(true);
             Class<?> entry = Class.forName("com.eyecrasher.lazodiscs.server.ActiveJukeboxSource", false, loader);
-            Method changed = null;
-            for (Method method : playback.getReturnType().getMethods()) {
-                if (method.getName().equals("onJukeboxItemChanged") && method.getParameterTypes().length == 4) changed = method;
-            }
-            if (changed == null) throw new NoSuchMethodException("onJukeboxItemChanged");
             return new Api(data.getMethod("hasCustomDisc", ItemStack.class),
                     access.getMethod("lazodiscs$setLazoDiscItem", ItemStack.class),
-                    playback, changed, sourceKey, active, findPermissionCheck(loader),
-                    entry.getMethod("source"), Platform.lazoSetterStartsPlayback());
+                    playback, sourceKey, active, findPermissionCheck(loader),
+                    entry.getMethod("source"));
         } catch (ClassNotFoundException absent) {
             return null;
         } catch (ReflectiveOperationException incompatible) {
@@ -135,23 +121,19 @@ public final class LazoDiscsCompat {
     }
 
     private static final class Api {
-        final Method hasCustomDisc, setDisc, playback, itemChanged, canPlay, entrySource;
+        final Method hasCustomDisc, setDisc, playback, canPlay, entrySource;
         final Constructor<?> sourceKey;
         final Field active;
-        final boolean setterStartsPlayback;
 
-        Api(Method hasCustomDisc, Method setDisc, Method playback, Method itemChanged,
-            Constructor<?> sourceKey, Field active, Method canPlay, Method entrySource,
-            boolean setterStartsPlayback) {
+        Api(Method hasCustomDisc, Method setDisc, Method playback,
+            Constructor<?> sourceKey, Field active, Method canPlay, Method entrySource) {
             this.hasCustomDisc = hasCustomDisc;
             this.setDisc = setDisc;
             this.playback = playback;
-            this.itemChanged = itemChanged;
             this.sourceKey = sourceKey;
             this.active = active;
             this.canPlay = canPlay;
             this.entrySource = entrySource;
-            this.setterStartsPlayback = setterStartsPlayback;
         }
     }
 }

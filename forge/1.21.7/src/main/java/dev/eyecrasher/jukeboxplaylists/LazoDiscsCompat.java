@@ -13,7 +13,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 /** Optional bridge to LazoDiscs. */
 public final class LazoDiscsCompat {
     private static final Api API = findApi();
-    private static final ThreadLocal<PlaylistJukebox> SILENT_RESTORE = new ThreadLocal<>();
 
     private LazoDiscsCompat() {}
 
@@ -29,30 +28,12 @@ public final class LazoDiscsCompat {
         return API.canPlay != null && (Boolean) invoke(API.canPlay, null, (Object) null);
     }
 
-    public static boolean restoringSilently(Level level, BlockPos pos) {
-        BlockEntity entity = (BlockEntity) SILENT_RESTORE.get();
-        return entity != null && entity.getLevel() == level && entity.getBlockPos().equals(pos);
-    }
-
     public static boolean play(PlaylistJukebox box, ItemStack stack) {
         if (!isCustom(stack)) return false;
         BlockEntity entity = (BlockEntity) box;
-        if (!allowedWithoutPlayer()) {
-            // A failed swap can restore the original stack without replaying it.
-            PlaylistJukebox previous = SILENT_RESTORE.get();
-            SILENT_RESTORE.set(box);
-            try {
-                invoke(API.setDisc, entity, stack);
-            } finally {
-                if (previous == null) SILENT_RESTORE.remove();
-                else SILENT_RESTORE.set(previous);
-            }
-            return true;
-        }
-        // LazoDiscs' setter suppresses the underlying vanilla song. Older
-        // setters also notify its playback manager themselves.
+        boolean startPlayback = allowedWithoutPlayer();
         invoke(API.setDisc, entity, stack);
-        if (!API.setterStartsPlayback) {
+        if (startPlayback) {
             invoke(API.itemChanged, invoke(API.playback, null),
                     entity.getLevel(), entity.getBlockPos(), stack, "jukebox-playlists");
         }
@@ -97,7 +78,7 @@ public final class LazoDiscsCompat {
             if (changed == null) throw new NoSuchMethodException("onJukeboxItemChanged");
             return new Api(data.getMethod("hasCustomDisc", ItemStack.class),
                     access.getMethod("lazodiscs$setLazoDiscItem", ItemStack.class),
-                    playback, changed, sourceKey, active, findPermissionCheck(loader), Platform.lazoSetterStartsPlayback());
+                    playback, changed, sourceKey, active, findPermissionCheck(loader));
         } catch (ClassNotFoundException absent) {
             return null;
         } catch (ReflectiveOperationException incompatible) {
@@ -126,10 +107,9 @@ public final class LazoDiscsCompat {
         final Method hasCustomDisc, setDisc, playback, itemChanged, canPlay;
         final Constructor<?> sourceKey;
         final Field active;
-        final boolean setterStartsPlayback;
 
         Api(Method hasCustomDisc, Method setDisc, Method playback, Method itemChanged,
-            Constructor<?> sourceKey, Field active, Method canPlay, boolean setterStartsPlayback) {
+            Constructor<?> sourceKey, Field active, Method canPlay) {
             this.hasCustomDisc = hasCustomDisc;
             this.setDisc = setDisc;
             this.playback = playback;
@@ -137,7 +117,6 @@ public final class LazoDiscsCompat {
             this.sourceKey = sourceKey;
             this.active = active;
             this.canPlay = canPlay;
-            this.setterStartsPlayback = setterStartsPlayback;
         }
     }
 }

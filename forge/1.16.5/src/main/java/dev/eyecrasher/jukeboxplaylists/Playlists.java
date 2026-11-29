@@ -63,7 +63,7 @@ public final class Playlists {
             entity.setChanged();
         }
         if (repeat && Platform.isDisc(current)) {
-            tryPlay(jukebox, current, current);
+            return tryPlay(jukebox, current, current);
         }
         return true;
     }

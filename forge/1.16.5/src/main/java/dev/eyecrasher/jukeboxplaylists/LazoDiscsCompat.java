@@ -49,13 +49,7 @@ public final class LazoDiscsCompat {
             }
             return true;
         }
-        // LazoDiscs' setter suppresses the underlying vanilla song. Older
-        // setters also notify its playback manager themselves.
         invoke(API.setDisc, entity, stack);
-        if (!API.setterStartsPlayback) {
-            invoke(API.itemChanged, invoke(API.playback, null),
-                    entity.getLevel(), entity.getBlockPos(), stack, "jukebox-playlists");
-        }
         return true;
     }
 
@@ -90,14 +84,9 @@ public final class LazoDiscsCompat {
             Constructor<?> sourceKey = source.getConstructor(net.minecraft.util.RegistryKey.class, BlockPos.class);
             Field active = playback.getReturnType().getDeclaredField("active");
             active.setAccessible(true);
-            Method changed = null;
-            for (Method method : playback.getReturnType().getMethods()) {
-                if (method.getName().equals("onJukeboxItemChanged") && method.getParameterTypes().length == 4) changed = method;
-            }
-            if (changed == null) throw new NoSuchMethodException("onJukeboxItemChanged");
             return new Api(data.getMethod("hasCustomDisc", ItemStack.class),
                     access.getMethod("lazodiscs$setLazoDiscItem", ItemStack.class),
-                    playback, changed, sourceKey, active, findPermissionCheck(loader), Platform.lazoSetterStartsPlayback());
+                    playback, sourceKey, active, findPermissionCheck(loader));
         } catch (ClassNotFoundException absent) {
             return null;
         } catch (ReflectiveOperationException incompatible) {
@@ -123,21 +112,18 @@ public final class LazoDiscsCompat {
     }
 
     private static final class Api {
-        final Method hasCustomDisc, setDisc, playback, itemChanged, canPlay;
+        final Method hasCustomDisc, setDisc, playback, canPlay;
         final Constructor<?> sourceKey;
         final Field active;
-        final boolean setterStartsPlayback;
 
-        Api(Method hasCustomDisc, Method setDisc, Method playback, Method itemChanged,
-            Constructor<?> sourceKey, Field active, Method canPlay, boolean setterStartsPlayback) {
+        Api(Method hasCustomDisc, Method setDisc, Method playback,
+            Constructor<?> sourceKey, Field active, Method canPlay) {
             this.hasCustomDisc = hasCustomDisc;
             this.setDisc = setDisc;
             this.playback = playback;
-            this.itemChanged = itemChanged;
             this.sourceKey = sourceKey;
             this.active = active;
             this.canPlay = canPlay;
-            this.setterStartsPlayback = setterStartsPlayback;
         }
     }
 }

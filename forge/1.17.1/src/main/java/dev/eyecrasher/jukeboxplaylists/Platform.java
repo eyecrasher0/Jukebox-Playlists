@@ -11,5 +11,4 @@ public final class Platform {
     public static boolean isClient(Level level) { return level.isClientSide; }
     public static boolean isPlaylistContainer(BlockState state) { return BlockTags.getAllTags().getTagOrEmpty(CONTAINERS).contains(state.getBlock()); }
     public static boolean isDisc(ItemStack stack) { return !stack.isEmpty() && stack.getItem() instanceof RecordItem; }
-    public static boolean lazoSetterStartsPlayback() { return true; }
 }
