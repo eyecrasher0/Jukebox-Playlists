@@ -8,7 +8,9 @@ import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
+import java.util.function.Consumer;
 import javax.sound.sampled.AudioFormat;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.sounds.AudioStream;
 import net.minecraft.core.BlockPos;
 
@@ -16,40 +18,97 @@ import net.minecraft.core.BlockPos;
 public final class PlaybackSeek {
     private static final PlaybackMarkers MARKERS = new PlaybackMarkers();
     private static final Map<BlockPos, UrlSeek> URL_SEEKS = new LinkedHashMap<>();
-    private static WeakReference<Object> connection = new WeakReference<>(null);
+    private static final ThreadLocal<UrlSeek> URL_START = new ThreadLocal<>();
+    private static WeakReference<Object> urlLevel = new WeakReference<>(null);
 
     private PlaybackSeek() {}
 
-    public static boolean begin(Object handler, BlockPos pos, int event, int data) {
-        if (handler != connection.get()) {
+    private static void updateUrlLevel(Object level) {
+        if (level != urlLevel.get()) {
             URL_SEEKS.clear();
-            connection = new WeakReference<>(handler);
+            urlLevel = new WeakReference<>(level);
         }
-        if (event == PlaybackAudience.URL_SEEK_EVENT) {
-            if (data <= 0) {
-                URL_SEEKS.remove(pos);
-                return true;
+    }
+
+    public static synchronized boolean begin(Object level, BlockPos pos, int event, int data) {
+        updateUrlLevel(level);
+        if (event == PlaybackAudience.URL_SEEK_EVENT || event == PlaybackAudience.MUSIC_BOX_SEEK_EVENT) {
+            URL_SEEKS.remove(pos);
+            if (data > 0 && level != null) {
+                long now = System.nanoTime();
+                URL_SEEKS.values().removeIf(seek -> !seek.accepted && now - seek.expires >= 0);
+                if (URL_SEEKS.size() >= 64) URL_SEEKS.remove(URL_SEEKS.keySet().iterator().next());
+                URL_SEEKS.put(pos, new UrlSeek(pos, event, data, now + 120_000_000_000L));
             }
-            long now = System.nanoTime();
-            URL_SEEKS.values().removeIf(seek -> seek.expires < now);
-            if (URL_SEEKS.size() >= 64) URL_SEEKS.remove(URL_SEEKS.keySet().iterator().next());
-            URL_SEEKS.put(pos, new UrlSeek(Math.min(data, PlaybackAudience.MAX_SEEK_TICKS),
-                    now + 120_000_000_000L));
             return true;
         }
-        return MARKERS.begin(handler, pos, event, data);
+        if (event == PlaybackAudience.PLAY_EVENT || event == 1011) URL_SEEKS.remove(pos);
+        return MARKERS.begin(level, pos, event, data);
     }
 
-    public static int urlOffset(int x, int y, int z) {
-        UrlSeek seek = URL_SEEKS.remove(new BlockPos(x, y, z));
-        return seek == null || seek.expires < System.nanoTime() ? 0 : seek.ticks;
+    public static synchronized void beginUrl(BlockPos pos, int event, boolean play) {
+        URL_START.remove();
+        updateUrlLevel(Minecraft.getInstance().level);
+        if (pos == null) return;
+        UrlSeek seek = URL_SEEKS.get(pos);
+        if (seek == null) return;
+        if (!play || seek.event != event || seek.accepted || System.nanoTime() - seek.expires >= 0) {
+            URL_SEEKS.remove(pos);
+            return;
+        }
+        seek.accepted = true;
+        URL_START.set(seek);
     }
 
-    private static final class UrlSeek {
-        final int ticks;
-        final long expires;
+    public static void endUrl() {
+        URL_START.remove();
+    }
 
-        UrlSeek(int ticks, long expires) {
+    public static <T> Consumer<T> carryUrl(Consumer<T> callback) {
+        UrlSeek seek = currentUrl();
+        if (seek == null) return callback;
+        return value -> runWithUrl(seek, () -> callback.accept(value));
+    }
+
+    public static Runnable carryUrl(Runnable callback) {
+        UrlSeek seek = currentUrl();
+        return seek == null ? callback : () -> runWithUrl(seek, callback);
+    }
+
+    private static void runWithUrl(UrlSeek seek, Runnable callback) {
+        UrlSeek previous = currentUrl();
+        URL_START.set(seek);
+        try {
+            callback.run();
+        } finally {
+            if (previous == null) endUrl();
+            else URL_START.set(previous);
+        }
+    }
+
+    public static UrlSeek currentUrl() {
+        return URL_START.get();
+    }
+
+    public static synchronized int takeUrl(UrlSeek seek) {
+        updateUrlLevel(Minecraft.getInstance().level);
+        return URL_SEEKS.remove(seek.position, seek) ? seek.ticks : 0;
+    }
+
+    public interface UrlSound {
+        UrlSeek playlist$urlSeek();
+    }
+
+    public static final class UrlSeek {
+        private final BlockPos position;
+        private final int event;
+        private final int ticks;
+        private final long expires;
+        private boolean accepted;
+
+        private UrlSeek(BlockPos position, int event, int ticks, long expires) {
+            this.position = position;
+            this.event = event;
             this.ticks = ticks;
             this.expires = expires;
         }

@@ -9,6 +9,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.ChunkEvent;
+import net.minecraftforge.event.world.WorldEvent;
 
 @Mod(modid = "jukebox_playlists", name = "Jukebox Playlists", version = "1.1.3",
         acceptedMinecraftVersions = "[1.7.10]", acceptableRemoteVersions = "*")
@@ -19,6 +20,16 @@ public final class JukeboxPlaylistsMod {
     public void initialize(FMLPreInitializationEvent event) {
         FMLCommonHandler.instance().bus().register(this);
         MinecraftForge.EVENT_BUS.register(this);
+    }
+
+    @SubscribeEvent
+    public void worldLoaded(WorldEvent.Load event) {
+        if (event.world instanceof WorldServer) playlists.watch((WorldServer) event.world);
+    }
+
+    @SubscribeEvent
+    public void worldUnloaded(WorldEvent.Unload event) {
+        if (event.world instanceof WorldServer) playlists.unload((WorldServer) event.world);
     }
 
     @SubscribeEvent

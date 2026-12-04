@@ -6,6 +6,7 @@
   "mixins": [
     "ContainerLockAccessor",
     "JukeboxMixin",
+    "PlaylistLevelCueMixin",
     "LazoPlaybackMixin",
     "RecordSoundMixin",
     "SoundEventLocationAccessor"

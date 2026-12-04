@@ -6,6 +6,7 @@
   "mixins": [
     "ContainerLockAccessor",
     "JukeboxMixin",
+    "PlaylistLevelCueMixin",
     "LazoPlaybackMixin",
     "JukeboxBlockMixin"
   ],
@@ -13,6 +14,8 @@
     "PlaylistLevelEventMixin",
     "PlaylistSoundMixin",
     "PlaylistStreamMixin",
+    "PlaylistUrlFileSoundMixin",
+    "PlaylistLegacyVinUrlCueMixin",
     "PlaylistUrlSoundMixin"
   ],
   "injectors": {

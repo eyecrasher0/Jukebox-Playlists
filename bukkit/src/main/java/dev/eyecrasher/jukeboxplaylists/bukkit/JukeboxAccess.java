@@ -39,8 +39,7 @@ final class JukeboxAccess {
     private final Object tagContainer;
     private final Method bundleItems;
     private final Method songFromStack;
-    private final Method toBukkitSong;
-    private final Effect stopEffect = recordStopEffect();
+    private final Effect stopEffect = recordStopEffect(startPlaying != null);
     private final Method copyForSong;
     private final Method worldHandle;
     private final Method paperConfig;
@@ -52,6 +51,7 @@ final class JukeboxAccess {
     private final Field menuListeners;
     private final Method jukeboxHandle;
     private final Method jukeboxItem;
+    private final NativePlayback nativePlayback;
     private final Method blockData = ServerTasks.optional(Block.class, "getBlockData");
     private final Method liveState = ServerTasks.optional(Block.class, "getState", boolean.class);
     private final Method locked = ServerTasks.optional(Chest.class, "isLocked");
@@ -99,10 +99,9 @@ final class JukeboxAccess {
         Class<?> craftJukebox = Class.forName(craft + ".block.CraftJukebox");
         boolean earlyLegacy = craft.endsWith(".v1_7_R4");
         jukeboxHandle = earlyLegacy ? null : liveJukeboxHandle(craftJukebox);
-        if (inventory == null && getRecord != null && jukeboxHandle != null
-                && craftJukebox.getGenericSuperclass() instanceof ParameterizedType) {
-            Class<?> nativeJukebox = (Class<?>) ((ParameterizedType) craftJukebox.getGenericSuperclass())
-                    .getActualTypeArguments()[0];
+        Class<?> nativeJukebox = jukeboxHandle != null && craftJukebox.getGenericSuperclass() instanceof ParameterizedType
+                ? (Class<?>) ((ParameterizedType) craftJukebox.getGenericSuperclass()).getActualTypeArguments()[0] : null;
+        if (inventory == null && getRecord != null && nativeJukebox != null) {
             jukeboxItem = Arrays.stream(nativeJukebox.getMethods())
                     .filter(method -> !Modifier.isStatic(method.getModifiers()) && method.getParameterCount() == 0
                             && method.getReturnType() == stackHandle.getType())
@@ -122,29 +121,11 @@ final class JukeboxAccess {
                     .filter(method -> method.getParameterCount() >= 1 && method.getParameterCount() <= 2
                             && method.getParameterTypes()[method.getParameterCount() - 1] == nativeStack)
                     .findFirst().orElseThrow(() -> new NoSuchMethodException("JukeboxSong.fromStack"));
-            if (songFromStack.getParameterCount() == 1) {
-                registryAccess = null;
-            } else {
-                Class<?> lookup = songFromStack.getParameterTypes()[0];
-                registryAccess = Arrays.stream(worldHandle.getReturnType().getMethods())
-                        .filter(method -> !Modifier.isStatic(method.getModifiers()) && method.getParameterCount() == 0
-                                && lookup.isAssignableFrom(method.getReturnType()))
-                        .findFirst().orElseThrow(() -> new NoSuchMethodException("World.registryAccess"));
-            }
+            Class<?> registries = Class.forName(craft + ".CraftRegistry")
+                    .getMethod("getMinecraftRegistry").getReturnType();
+            registryAccess = getter(worldHandle.getReturnType(), registries, "World.registryAccess");
         }
-        Method conversion = null;
-        if (songFromStack != null && Effect.RECORD_PLAY.getData() != Material.class) {
-            try {
-                Class<?> craftSong = Class.forName(craft + ".CraftJukeboxSong");
-                conversion = Arrays.stream(craftSong.getMethods())
-                        .filter(method -> method.getName().equals("minecraftHolderToBukkit"))
-                        .filter(method -> Modifier.isStatic(method.getModifiers()) && method.getParameterCount() == 1)
-                        .findFirst().orElse(null);
-            } catch (ClassNotFoundException absent) {
-                // Versions without a Bukkit song adapter accept the Material instead.
-            }
-        }
-        toBukkitSong = conversion;
+        nativePlayback = startPlaying == null ? null : new NativePlayback(nativeJukebox, songs);
         if (blockData == null) {
             chestData = null;
             chestType = chestFacing = null;
@@ -334,8 +315,7 @@ final class JukeboxAccess {
     }
 
     void start(Jukebox box) {
-        if (startPlaying != null) ServerTasks.call(startPlaying, box);
-        else box.getWorld().playEffect(box.getLocation(), Effect.RECORD_PLAY, box.getPlaying());
+        ServerTasks.call(startPlaying, box);
     }
 
     boolean insert(Jukebox box, ItemStack disc, boolean silent) {
@@ -396,27 +376,134 @@ final class JukeboxAccess {
         return songFromStack == null ? item.getType().isRecord() : nativeSong(item, world).isPresent();
     }
 
-    Object recordEffectData(ItemStack item, World world) {
-        if (toBukkitSong == null) return item.getType().isRecord() ? item.getType() : null;
-        return nativeSong(item, world).map(song -> ServerTasks.call(toBukkitSong, null, song)).orElse(null);
+    Object recordEffectData(Jukebox box, ItemStack item) {
+        if (songFromStack == null) return item.getType().isRecord() ? item.getType() : null;
+        int id = nativePlayback.songId(jukeboxIdentity(box), box.getWorld());
+        return id < 0 ? null : id;
+    }
+
+    long elapsed(Jukebox box) {
+        return nativePlayback.elapsed(jukeboxIdentity(box));
+    }
+
+    void savePlayhead(Block block) {
+        nativePlayback.markUnsaved(block);
+    }
+
+    void playFor(Player player, Location position, Object cue, int mark) {
+        player.playEffect(position, Effect.RECORD_PLAY, mark);
+        if (cue instanceof Integer) player.playEffect(position, Effect.RECORD_PLAY, ((Integer) cue).intValue());
+        else player.playEffect(position, Effect.RECORD_PLAY, (Material) cue);
     }
 
     void stopFor(Player player, Location position) {
         player.playEffect(position, stopEffect, 0);
     }
 
-    private static Effect recordStopEffect() {
+    private static Effect recordStopEffect(boolean nativeTiming) {
         for (Effect effect : Effect.values()) {
             if ("RECORD_STOP".equals(effect.name()) || "SOUND_STOP_JUKEBOX_SONG".equals(effect.name())) return effect;
+        }
+        if (nativeTiming) {
+            for (Effect effect : Effect.values()) {
+                if (effect.getId() == 1011) return effect;
+            }
         }
         return Effect.RECORD_PLAY;
     }
 
     private Optional<?> nativeSong(ItemStack item, World world) {
         Object stack = ServerTasks.call(copyForSong, null, item);
-        if (registryAccess == null) return (Optional<?>) ServerTasks.call(songFromStack, null, stack);
+        if (songFromStack.getParameterCount() == 1) return (Optional<?>) ServerTasks.call(songFromStack, null, stack);
         Object registries = ServerTasks.call(registryAccess, ServerTasks.call(worldHandle, world));
         return (Optional<?>) ServerTasks.call(songFromStack, null, registries, stack);
+    }
+
+    private static Method getter(Class<?> owner, Class<?> type, String description) throws NoSuchMethodException {
+        return Arrays.stream(owner.getMethods())
+                .filter(method -> !Modifier.isStatic(method.getModifiers()) && method.getParameterCount() == 0
+                        && method.getReturnType() == type)
+                .findFirst().orElseThrow(() -> new NoSuchMethodException(description));
+    }
+
+    private final class NativePlayback {
+        private final Method songPlayer;
+        private final Method song;
+        private final Method songElapsed;
+        private final Object songRegistryKey;
+        private final Method songRegistry;
+        private final Method registryId;
+        private final Field tickCount;
+        private final Field recordStartedTick;
+        private final Method loadedChunk;
+        private final Method markUnsaved;
+
+        NativePlayback(Class<?> jukebox, Class<?> songs) throws ReflectiveOperationException {
+            if (songs == null) {
+                songPlayer = song = songElapsed = songRegistry = registryId = null;
+                songRegistryKey = null;
+                boolean obfuscated = jukebox.getSimpleName().equals("TileEntityJukeBox");
+                boolean startInG = obfuscated && jukebox.getDeclaredField("g").getType() == long.class;
+                tickCount = jukebox.getDeclaredField(obfuscated ? (startInG ? "f" : "e") : "tickCount");
+                recordStartedTick = jukebox.getDeclaredField(obfuscated ? (startInG ? "g" : "f") : "recordStartedTick");
+                tickCount.setAccessible(true);
+                recordStartedTick.setAccessible(true);
+            } else {
+                tickCount = recordStartedTick = null;
+                Class<?> player = Class.forName("net.minecraft.world.item.JukeboxSongPlayer");
+                songPlayer = getter(jukebox, player, "JukeboxBlockEntity.getSongPlayer");
+                song = getter(player, songs, "JukeboxSongPlayer.getSong");
+                songElapsed = getter(player, long.class, "JukeboxSongPlayer.getTicksSinceSongStarted");
+                Field key = Arrays.stream(Class.forName("net.minecraft.core.registries.Registries").getFields())
+                        .filter(field -> field.getGenericType().getTypeName().endsWith("<" + songs.getName() + ">>"))
+                        .findFirst().orElseThrow(() -> new NoSuchFieldException("Registries.JUKEBOX_SONG"));
+                songRegistryKey = key.get(null);
+                ParameterizedType registry = (ParameterizedType) ((ParameterizedType) key.getGenericType())
+                        .getActualTypeArguments()[0];
+                Class<?> registryType = (Class<?>) registry.getRawType();
+                songRegistry = Arrays.stream(registryAccess.getReturnType().getMethods())
+                        .filter(method -> !Modifier.isStatic(method.getModifiers()) && method.getReturnType() == registryType
+                                && Arrays.equals(method.getParameterTypes(), new Class<?>[]{key.getType()}))
+                        .findFirst().orElseThrow(() -> new NoSuchMethodException("RegistryAccess lookup"));
+                registryId = Arrays.stream(registryType.getMethods())
+                        .filter(method -> !Modifier.isStatic(method.getModifiers()) && method.getReturnType() == int.class
+                                && Arrays.equals(method.getParameterTypes(), new Class<?>[]{Object.class}))
+                        .findFirst().orElseThrow(() -> new NoSuchMethodException("Registry.getId"));
+            }
+            loadedChunk = worldHandle.getReturnType().getMethod("getChunkIfLoaded", int.class, int.class);
+            Class<?> chunk = loadedChunk.getReturnType();
+            Method dirty = ServerTasks.optional(chunk, "markUnsaved");
+            if (dirty == null) dirty = ServerTasks.optional(chunk, "setUnsaved", boolean.class);
+            if (dirty == null) {
+                dirty = chunk.getMethod("i");
+                if (dirty.getReturnType() != void.class) dirty = chunk.getMethod("a", boolean.class);
+            }
+            markUnsaved = dirty;
+        }
+
+        int songId(Object jukebox, World world) {
+            Object active = ServerTasks.call(song, ServerTasks.call(songPlayer, jukebox));
+            if (active == null) return -1;
+            Object registries = ServerTasks.call(registryAccess, ServerTasks.call(worldHandle, world));
+            return (Integer) ServerTasks.call(registryId, ServerTasks.call(songRegistry, registries, songRegistryKey), active);
+        }
+
+        long elapsed(Object jukebox) {
+            if (songPlayer != null) return (Long) ServerTasks.call(songElapsed, ServerTasks.call(songPlayer, jukebox));
+            try {
+                return tickCount.getLong(jukebox) - recordStartedTick.getLong(jukebox);
+            } catch (IllegalAccessException failure) {
+                throw new IllegalStateException("Cannot read the native jukebox clock", failure);
+            }
+        }
+
+        void markUnsaved(Block block) {
+            Object world = ServerTasks.call(worldHandle, block.getWorld());
+            Object chunk = ServerTasks.call(loadedChunk, world, block.getX() >> 4, block.getZ() >> 4);
+            if (chunk == null) return;
+            if (markUnsaved.getParameterCount() == 0) ServerTasks.call(markUnsaved, chunk);
+            else ServerTasks.call(markUnsaved, chunk, true);
+        }
     }
 
     boolean isRecording(ItemStack item) {

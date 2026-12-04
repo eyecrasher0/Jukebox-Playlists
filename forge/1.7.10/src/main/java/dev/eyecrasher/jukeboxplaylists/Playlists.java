@@ -1,8 +1,10 @@
 package dev.eyecrasher.jukeboxplaylists;
 
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockJukebox.TileEntityJukebox;
@@ -16,12 +18,44 @@ import net.minecraft.item.ItemRecord;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.IWorldAccess;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 
 final class Playlists {
     private final Map<TileEntityJukebox, Playback> active = new WeakHashMap<>();
     private final List<TileEntityJukebox> ticking = new ArrayList<>();
+
+    @SuppressWarnings("unchecked")
+    void watch(WorldServer world) {
+        IWorldAccess listener = (IWorldAccess) Proxy.newProxyInstance(IWorldAccess.class.getClassLoader(),
+                new Class<?>[]{IWorldAccess.class}, (proxy, method, args) -> {
+                    if (method.getDeclaringClass() == Object.class) {
+                        if ("equals".equals(method.getName())) return proxy == args[0];
+                        if ("hashCode".equals(method.getName())) return System.identityHashCode(proxy);
+                        return "Jukebox Playlists";
+                    }
+                    if (args == null || args.length != 6 || method.getParameterTypes()[0] != EntityPlayer.class
+                            || !Integer.valueOf(1005).equals(args[1]) || (Integer) args[5] <= 0) return null;
+                    TileEntity tile = world.getTileEntity((Integer) args[2], (Integer) args[3], (Integer) args[4]);
+                    if (!(tile instanceof TileEntityJukebox)) return null;
+                    TileEntityJukebox box = (TileEntityJukebox) tile;
+                    ItemStack current = box.func_145856_a();
+                    if (empty(current) || chest(world, box.xCoord, box.yCoord + 1, box.zCoord) == null) return null;
+                    Playback playback = active.computeIfAbsent(box, key -> new Playback(world, key, false));
+                    playback.cuedRecord = current;
+                    playback.initiallyCued = PlaybackAudience.recipients((List<EntityPlayer>) world.playerEntities,
+                            player -> player != args[0] && player instanceof EntityPlayerMP
+                                    && player.getDistanceSq(box.xCoord, box.yCoord, box.zCoord)
+                                            < PlaybackAudience.HEARING_DISTANCE_SQUARED);
+                    return null;
+                });
+        world.addWorldAccess(listener);
+    }
+
+    void unload(WorldServer world) {
+        active.keySet().removeIf(box -> box.getWorldObj() == world);
+    }
 
     void load(Chunk chunk) {
         if (!(chunk.worldObj instanceof WorldServer)) return;
@@ -45,7 +79,10 @@ final class Playlists {
                 IInventory chest = chest(world, box.xCoord, box.yCoord + 1, box.zCoord);
                 if (chest == null) {
                     Playback playback = active.get(box);
-                    if (playback != null && !playback.resume) active.remove(box);
+                    if (playback != null && !playback.resume) {
+                        playback.syncPlayback(world, box, null);
+                        active.remove(box);
+                    }
                     continue;
                 }
                 active.computeIfAbsent(box, key -> new Playback(world, key, false)).tick(world, box, chest);
@@ -74,6 +111,8 @@ final class Playlists {
         private ItemStack previous;
         private long elapsed;
         private final PlaybackAudience<EntityPlayer> audience = new PlaybackAudience<>();
+        private ItemStack cuedRecord;
+        private Set<EntityPlayer> initiallyCued;
         private boolean resume;
 
         private int position;
@@ -108,14 +147,20 @@ final class Playlists {
         private void syncPlayback(WorldServer world, TileEntityJukebox box, ItemStack record) {
             int sound = empty(record) || !(record.getItem() instanceof ItemRecord)
                     ? 0 : Item.getIdFromItem(record.getItem());
-            audience.update(sound == 0 ? null : record, elapsed, resume, (List<EntityPlayer>) world.playerEntities,
+            Set<EntityPlayer> cued = !resume && record == cuedRecord ? initiallyCued : null;
+            cuedRecord = null;
+            initiallyCued = null;
+            audience.update(sound == 0 ? null : record, elapsed, cued == null ? null : cued::contains,
+                    () -> (List<EntityPlayer>) world.playerEntities,
                     player -> player instanceof EntityPlayerMP && player.getDistanceSq(box.xCoord, box.yCoord, box.zCoord)
                             < PlaybackAudience.HEARING_DISTANCE_SQUARED,
                     (player, offset) -> {
                         send((EntityPlayerMP) player, box.xCoord, box.yCoord, box.zCoord, PlaybackAudience.SEEK_EVENT, offset);
                         send((EntityPlayerMP) player, box.xCoord, box.yCoord, box.zCoord, 1005, sound);
                     },
-                    player -> send((EntityPlayerMP) player, box.xCoord, box.yCoord, box.zCoord, 1005, 0));
+                    player -> {
+                        if (world.playerEntities.contains(player)) send((EntityPlayerMP) player, box.xCoord, box.yCoord, box.zCoord, 1005, 0);
+                    });
         }
 
         private void advance(WorldServer world, TileEntityJukebox box, IInventory chest, ItemStack current) {

@@ -37,7 +37,6 @@ public final class UrlDiscCompat {
 
     public static void syncListeners(JukeboxResync listeners, ServerLevel level, BlockPos pos,
             ItemStack record, long elapsed, boolean playing, boolean restored) {
-        String kind = BuiltInRegistries.ITEM.getKey(record.getItem()).getNamespace();
         CompoundTag data = record.getTag();
         if (data == null) return;
         String key = "song_url";
@@ -48,19 +47,10 @@ public final class UrlDiscCompat {
                 (double) distance * distance, restored,
                 (player, offset) -> {
                     // The chunk may have stopped ticking before we could stop this listener's old stream.
-                    sendForListener(player, pos, kind, url, distance, pitch, false);
-                    JukeboxResync.markUrl(player, pos, offset);
-                    sendForListener(player, pos, kind, url, distance, pitch, true);
+                    UrlDiscPackets.musicBox(player, pos, url, distance, pitch, -1);
+                    UrlDiscPackets.musicBox(player, pos, url, distance, pitch, offset);
                 },
-                player -> {
-                    JukeboxResync.markUrl(player, pos, 0);
-                    sendForListener(player, pos, kind, url, distance, pitch, false);
-                });
-    }
-
-    private static void sendForListener(ServerPlayer player, BlockPos pos, String kind,
-            String url, int distance, float pitch, boolean play) {
-        UrlDiscPackets.musicBox(player, pos, play ? url : "", play ? distance : 0, pitch);
+                player -> UrlDiscPackets.musicBox(player, pos, url, distance, pitch, -1));
     }
 
     public static void stop(Level level, BlockPos pos, ItemStack record) {

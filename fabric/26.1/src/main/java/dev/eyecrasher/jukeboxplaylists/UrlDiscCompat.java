@@ -63,31 +63,17 @@ public final class UrlDiscCompat {
 
     public static void syncListeners(JukeboxResync listeners, ServerLevel level, BlockPos pos,
             ItemStack record, long elapsed, boolean playing, boolean restored) {
-        String kind = BuiltInRegistries.ITEM.getKey(record.getItem()).getNamespace();
-        CompoundTag data = record.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-        if (kind.equals("vinurl")) data = vinUrlData(record, data);
-        if (data == null) return;
+        CompoundTag data = vinUrlData(record, record.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag());
         String key = data.contains("music_url") ? "music_url" : "url";
         String url = data.getStringOr(key, "");
-        int distance = 64;
-        float pitch = 1.0f;
         listeners.tick(level, pos, playing ? record : null, elapsed,
-                (double) distance * distance, restored,
+                PlaybackAudience.HEARING_DISTANCE_SQUARED, restored,
                 (player, offset) -> {
                     // The chunk may have stopped ticking before we could stop this listener's old stream.
-                    sendForListener(player, pos, kind, url, distance, pitch, false);
-                    JukeboxResync.markUrl(player, pos, offset);
-                    sendForListener(player, pos, kind, url, distance, pitch, true);
+                    UrlDiscPackets.vinUrl(player, pos, url, -1);
+                    UrlDiscPackets.vinUrl(player, pos, url, offset);
                 },
-                player -> {
-                    JukeboxResync.markUrl(player, pos, 0);
-                    sendForListener(player, pos, kind, url, distance, pitch, false);
-                });
-    }
-
-    private static void sendForListener(ServerPlayer player, BlockPos pos, String kind,
-            String url, int distance, float pitch, boolean play) {
-        UrlDiscPackets.vinUrl(player, pos, url, play);
+                player -> UrlDiscPackets.vinUrl(player, pos, url, -1));
     }
 
     public static void stop(Level level, BlockPos pos, ItemStack record) {

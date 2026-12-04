@@ -13,6 +13,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
@@ -20,7 +21,6 @@ import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
-import org.bukkit.Effect;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -32,9 +32,11 @@ import org.bukkit.block.Chest;
 import org.bukkit.block.Jukebox;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -45,6 +47,7 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryInteractEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.event.world.WorldSaveEvent;
@@ -430,10 +433,29 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void usedJukebox(PlayerInteractEvent event) {
+        if (event.getAction() == Action.RIGHT_CLICK_BLOCK && event.useItemInHand() != Event.Result.DENY) {
+            captureInsertion(event.getClickedBlock(), event.getItem());
+        }
+    }
+
+    private void captureInsertion(Block block, ItemStack record) {
+        Playback playback = playback(block);
+        if (playback == null || !tasks.owns(block.getLocation()) || access.isRecording(record)
+                || !access.isDisc(record, block.getWorld())) return;
+        Jukebox box = liveJukebox(block);
+        if (box != null && access.record(box) == null) playback.captureCue(block, record);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void moved(InventoryMoveItemEvent event) {
+        Inventory destination = event.getDestination();
+        if (access.nativeTiming()) {
+            InventoryHolder holder = destination.getHolder();
+            if (holder instanceof Jukebox) captureInsertion(((Jukebox) holder).getBlock(), event.getItem());
+        }
         if (lazo == null) return;
         Inventory source = event.getSource();
-        Inventory destination = event.getDestination();
         Playback from = transferChest(source);
         Playback to = transferChest(destination);
         if (from == null && to == null) return;
@@ -617,7 +639,7 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
                 if (tick) playback.tick(chunk, box);
                 else {
                     playback.reconcileRecord(chunk, box);
-                    playback.saveElapsed(chunk, block);
+                    if (!access.nativeTiming()) playback.saveElapsed(chunk, block);
                 }
             }
         }
@@ -639,6 +661,8 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
         private long elapsed;
         private final PlaybackAudience<Player> audience = new PlaybackAudience<>();
         private Object sound;
+        private ItemStack cuedRecord;
+        private Set<Player> initiallyCued;
 
         Playback(Chunk chunk, Jukebox box, Object identity, boolean loaded) {
             boxIdentity = identity;
@@ -649,7 +673,7 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
             boolean recording = access.isRecording(previous);
             advancePending = positions.restorePending(chunk, block, recording && previousStack == null ? null : previous);
             resume = loaded && previous != null && !recording && !advancePending;
-            if (resume) elapsed = Math.max(0, positions.elapsed(chunk, block));
+            if (resume && !access.nativeTiming()) elapsed = Math.max(0, positions.elapsed(chunk, block));
         }
 
         void tick(Chunk chunk, Jukebox box) {
@@ -659,7 +683,7 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
             boolean single = access.isSingleChest(chest);
             if (!single) {
                 detach();
-                syncListeners(block, null);
+                stopListeners(block);
                 if (!advancePending) return;
             }
             if (!recordings.isEmpty()) {
@@ -671,10 +695,10 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
             if (!single) return;
             attached = true;
             if (current == null) {
-                syncListeners(block, null);
+                stopListeners(block);
                 advance(chunk, box, chest, null);
             } else if (access.isRecording(current)) {
-                syncListeners(block, null);
+                stopListeners(block);
                 if (lazo == null || !lazo.ready()) {
                     if (advancePending) advance(chunk, box, chest, current);
                     return;
@@ -690,20 +714,23 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
                 }
             } else if (access.nativeTiming()) {
                 if (box.isPlaying()) {
-                    tickPlayback(chunk, block, current);
+                    access.savePlayhead(block);
+                    tickPlayback(box, current, access.elapsed(box));
                     setPending(chunk, block, null);
                 } else if (reattached && !advancePending && position != -1) {
-                    elapsed = 0;
                     resume = false;
                     access.start(box);
+                    if (box.isPlaying()) captureCue(block, current);
                 } else {
-                    syncListeners(block, null);
+                    stopListeners(block);
                     advance(chunk, box, chest, current);
                 }
             } else {
                 long duration = JukeboxAccess.duration(current);
-                if (!advancePending && (duration <= 0 || elapsed < duration)) tickPlayback(chunk, block, current);
-                else syncListeners(block, null);
+                if (!advancePending && (duration <= 0 || elapsed < duration)) {
+                    tickPlayback(box, current, elapsed);
+                    if (++elapsed % 20 == 0) saveElapsed(chunk, block);
+                } else stopListeners(block);
                 if (advancePending || (duration > 0 && elapsed >= duration + 20)) {
                     advance(chunk, box, chest, current);
                 } else if (duration > 0 && elapsed >= duration) {
@@ -712,35 +739,50 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
             }
         }
 
-        private void tickPlayback(Chunk chunk, Block block, ItemStack current) {
-            if (sound == null) sound = access.recordEffectData(current, block.getWorld());
-            syncListeners(block, sound == null ? null : previous);
+        private void tickPlayback(Jukebox box, ItemStack current, long playhead) {
+            if (sound == null) sound = access.recordEffectData(box, current);
+            syncListeners(box.getBlock(), sound == null ? null : previous, playhead);
             resume = false;
-            if (++elapsed % 20 == 0) saveElapsed(chunk, block);
         }
 
         private void saveElapsed(Chunk chunk, Block block) {
             if (previous != null && !access.isRecording(previous)) {
-                positions.elapsed(chunk, block, (int) Math.min(elapsed, PlaybackAudience.MAX_SEEK_TICKS));
+                positions.elapsed(chunk, block, (int) Math.min(elapsed, Integer.MAX_VALUE));
             }
         }
 
-        private void syncListeners(Block block, ItemStack current) {
+        private void captureCue(Block block, ItemStack record) {
+            Location at = block.getLocation();
+            cuedRecord = record.clone();
+            initiallyCued = PlaybackAudience.recipients(at.getWorld().getPlayers(), player -> inRange(player, at));
+        }
+
+        private boolean inRange(Player player, Location at) {
+            Location playerLocation = player.getLocation();
+            return playerLocation.getWorld() == at.getWorld()
+                    && playerLocation.distanceSquared(at) < PlaybackAudience.HEARING_DISTANCE_SQUARED;
+        }
+
+        private void stopListeners(Block block) {
+            syncListeners(block, null, 0);
+        }
+
+        private void syncListeners(Block block, ItemStack current, long playhead) {
             Location at = block.getLocation();
             Object cue = sound;
-            audience.update(current, elapsed, resume, at.getWorld().getPlayers(),
-                    player -> {
-                        Location playerLocation = player.getLocation();
-                        return playerLocation.getWorld() == at.getWorld()
-                                && playerLocation.distanceSquared(at) < PlaybackAudience.HEARING_DISTANCE_SQUARED;
-                    },
+            Set<Player> cued = cuedRecord != null && current != null && !resume && current.isSimilar(cuedRecord)
+                    ? initiallyCued : null;
+            initiallyCued = null;
+            cuedRecord = null;
+            audience.update(current, playhead, cued == null ? null : cued::contains, at.getWorld()::getPlayers,
+                    player -> inRange(player, at),
                     (player, tick) -> tasks.entity(player, () -> {
-                        if (player.getWorld() != at.getWorld()) return;
-                        player.playEffect(at, Effect.RECORD_PLAY, PlaybackMarkers.encode(tick));
-                        player.playEffect(at, Effect.RECORD_PLAY, cue);
+                        if (player.isOnline() && inRange(player, at)) {
+                            access.playFor(player, at, cue, PlaybackMarkers.encode(tick));
+                        }
                     }),
                     player -> tasks.entity(player, () -> {
-                        if (player.getWorld() == at.getWorld()) access.stopFor(player, at);
+                        if (player.isOnline() && player.getWorld() == at.getWorld()) access.stopFor(player, at);
                     }));
         }
 
@@ -753,7 +795,7 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
                 resume = false;
                 Block block = box.getBlock();
                 setPending(chunk, block, null);
-                positions.elapsed(chunk, block, 0);
+                if (!access.nativeTiming()) positions.elapsed(chunk, block, 0);
                 if (position == REPEATING) setPosition(chunk, block, -1);
             }
             return current;
@@ -866,14 +908,17 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
             ItemStack current = access.record(installed);
             reset(current, access.recordIdentity(installed, current));
             if (!record.equals(current)) return;
-            positions.elapsed(box.getBlock().getChunk(), box.getBlock(), 0);
+            if (!access.nativeTiming()) positions.elapsed(box.getBlock().getChunk(), box.getBlock(), 0);
             resume = false;
             recordingPlayer = approver;
             if (lazo != null) {
                 lazo.changed(box.getBlock(), custom ? record : null);
                 if (custom) rememberEntry(lazo.activeEntry(box.getBlock(), record));
             }
-            if (!custom && access.nativeTiming() && !box.isPlaying()) access.start(box);
+            if (!custom) {
+                if (access.nativeTiming() && !installed.isPlaying()) access.start(installed);
+                if (!access.nativeTiming() || installed.isPlaying()) captureCue(box.getBlock(), current);
+            }
         }
     }
 }

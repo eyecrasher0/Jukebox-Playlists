@@ -17,12 +17,12 @@ public final class PlaybackMarkers {
     public boolean begin(Object source, Object pos, int event, int data) {
         active = 0;
         boolean play = event == PlaybackAudience.PLAY_EVENT || event == 1005;
-        boolean encoded = play && data <= ENCODED_START + PlaybackAudience.MAX_SEEK_TICKS;
+        boolean encoded = play && data < 0;
         if (event == PlaybackAudience.SEEK_EVENT || encoded) {
             this.source = new WeakReference<>(source);
             position = pos;
             int offset = encoded ? data - ENCODED_START : data;
-            saved = Math.max(0, Math.min(offset, PlaybackAudience.MAX_SEEK_TICKS));
+            saved = Math.max(0, offset);
             return true;
         }
         if (play && this.source != null && this.source.get() == source && pos.equals(position)) active = saved;
