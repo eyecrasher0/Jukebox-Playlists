@@ -24,13 +24,7 @@ public final class Playlists {
                 || !(level.getBlockState(position).getBlock() instanceof JukeboxBlock)) {
             return true;
         }
-        BlockState above = level.getBlockState(position.above());
-        if (!Platform.isPlaylistContainer(above)
-                || (above.getBlock() instanceof ChestBlock
-                    && above.getValue(ChestBlock.TYPE) != ChestType.SINGLE)) {
-            return true;
-        }
-        TileEntity containerEntity = level.getBlockEntity(position.above());
+        TileEntity containerEntity = playlistContainer(level, position);
         if (containerEntity instanceof ContainerLockAccessor
                 && !((ContainerLockAccessor) containerEntity).jukeboxPlaylists$getLock().unlocksWith(ItemStack.EMPTY)) {
             return false;
@@ -66,6 +60,20 @@ public final class Playlists {
             return tryPlay(jukebox, current, current);
         }
         return true;
+    }
+
+    public static boolean hasPlaylist(World level, BlockPos position) {
+        return playlistContainer(level, position) instanceof IInventory;
+    }
+
+    private static TileEntity playlistContainer(World level, BlockPos position) {
+        BlockState above = level.getBlockState(position.above());
+        if (!Platform.isPlaylistContainer(above)
+                || (above.getBlock() instanceof ChestBlock
+                    && above.getValue(ChestBlock.TYPE) != ChestType.SINGLE)) {
+            return null;
+        }
+        return level.getBlockEntity(position.above());
     }
 
     private static boolean tryPlay(PlaylistJukebox jukebox, ItemStack record, ItemStack previous) {

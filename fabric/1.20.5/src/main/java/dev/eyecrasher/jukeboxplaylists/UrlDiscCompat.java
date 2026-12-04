@@ -39,6 +39,32 @@ public final class UrlDiscCompat {
         return (seconds > 0 ? Math.min(seconds, MAX_DURATION_SECONDS) : DEFAULT_DURATION_SECONDS) * 20;
     }
 
+    public static void syncListeners(JukeboxResync listeners, ServerLevel level, BlockPos pos,
+            ItemStack record, long elapsed, boolean playing, boolean restored) {
+        String kind = BuiltInRegistries.ITEM.getKey(record.getItem()).getNamespace();
+        CompoundTag data = record.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+        if (data == null) return;
+        String key = data.contains("music_url") ? "music_url" : "url";
+        String url = data.getString(key);
+        int distance = 64;
+        float pitch = 1.0f;
+        listeners.tick(level, pos, playing ? record : null, elapsed,
+                (double) distance * distance, restored,
+                (player, offset) -> {
+                    JukeboxResync.markUrl(player, pos, offset);
+                    sendForListener(player, pos, kind, url, distance, pitch, true);
+                },
+                player -> {
+                    JukeboxResync.markUrl(player, pos, 0);
+                    sendForListener(player, pos, kind, url, distance, pitch, false);
+                });
+    }
+
+    private static void sendForListener(ServerPlayer player, BlockPos pos, String kind,
+            String url, int distance, float pitch, boolean play) {
+        VinUrl.send(player, pos, play ? url : "");
+    }
+
     public static void stop(Level level, BlockPos pos, ItemStack record) {
         switch (BuiltInRegistries.ITEM.getKey(record.getItem()).getNamespace()) {
             case "vinurl" -> VinUrl.stop(level, pos, record);
@@ -47,6 +73,19 @@ public final class UrlDiscCompat {
 
     private static final class VinUrl {
         private static boolean unavailable;
+
+        static void send(ServerPlayer player, BlockPos pos, String url) {
+            if (unavailable) return;
+            try {
+                Class<?> type = Class.forName("com.vinurl.VinURL$PlaySoundPayload");
+                CustomPacketPayload message = (CustomPacketPayload) type.getConstructor(BlockPos.class, String.class)
+                        .newInstance(pos, url);
+                if (ServerPlayNetworking.canSend(player, message.type())) ServerPlayNetworking.send(player, message);
+            } catch (ReflectiveOperationException | LinkageError failure) {
+                unavailable = true;
+                LOGGER.warn("Could not refresh VinURL audio for a listener", failure);
+            }
+        }
 
         static void stop(Level level, BlockPos pos, ItemStack record) {
             if (unavailable) return;

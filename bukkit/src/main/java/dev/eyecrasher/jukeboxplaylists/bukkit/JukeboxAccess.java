@@ -21,6 +21,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.block.Jukebox;
+import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
@@ -38,6 +39,8 @@ final class JukeboxAccess {
     private final Object tagContainer;
     private final Method bundleItems;
     private final Method songFromStack;
+    private final Method toBukkitSong;
+    private final Effect stopEffect = recordStopEffect();
     private final Method copyForSong;
     private final Method worldHandle;
     private final Method paperConfig;
@@ -129,6 +132,19 @@ final class JukeboxAccess {
                         .findFirst().orElseThrow(() -> new NoSuchMethodException("World.registryAccess"));
             }
         }
+        Method conversion = null;
+        if (songFromStack != null && Effect.RECORD_PLAY.getData() != Material.class) {
+            try {
+                Class<?> craftSong = Class.forName(craft + ".CraftJukeboxSong");
+                conversion = Arrays.stream(craftSong.getMethods())
+                        .filter(method -> method.getName().equals("minecraftHolderToBukkit"))
+                        .filter(method -> Modifier.isStatic(method.getModifiers()) && method.getParameterCount() == 1)
+                        .findFirst().orElse(null);
+            } catch (ClassNotFoundException absent) {
+                // Versions without a Bukkit song adapter accept the Material instead.
+            }
+        }
+        toBukkitSong = conversion;
         if (blockData == null) {
             chestData = null;
             chestType = chestFacing = null;
@@ -377,11 +393,30 @@ final class JukeboxAccess {
 
     boolean isDisc(ItemStack item, World world) {
         if (empty(item)) return false;
-        if (songFromStack == null) return item.getType().isRecord();
+        return songFromStack == null ? item.getType().isRecord() : nativeSong(item, world).isPresent();
+    }
+
+    Object recordEffectData(ItemStack item, World world) {
+        if (toBukkitSong == null) return item.getType().isRecord() ? item.getType() : null;
+        return nativeSong(item, world).map(song -> ServerTasks.call(toBukkitSong, null, song)).orElse(null);
+    }
+
+    void stopFor(Player player, Location position) {
+        player.playEffect(position, stopEffect, 0);
+    }
+
+    private static Effect recordStopEffect() {
+        for (Effect effect : Effect.values()) {
+            if ("RECORD_STOP".equals(effect.name()) || "SOUND_STOP_JUKEBOX_SONG".equals(effect.name())) return effect;
+        }
+        return Effect.RECORD_PLAY;
+    }
+
+    private Optional<?> nativeSong(ItemStack item, World world) {
         Object stack = ServerTasks.call(copyForSong, null, item);
-        if (registryAccess == null) return ((Optional<?>) ServerTasks.call(songFromStack, null, stack)).isPresent();
+        if (registryAccess == null) return (Optional<?>) ServerTasks.call(songFromStack, null, stack);
         Object registries = ServerTasks.call(registryAccess, ServerTasks.call(worldHandle, world));
-        return ((Optional<?>) ServerTasks.call(songFromStack, null, registries, stack)).isPresent();
+        return (Optional<?>) ServerTasks.call(songFromStack, null, registries, stack);
     }
 
     boolean isRecording(ItemStack item) {

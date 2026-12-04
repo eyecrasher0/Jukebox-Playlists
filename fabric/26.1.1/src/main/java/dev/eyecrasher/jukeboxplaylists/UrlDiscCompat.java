@@ -1,6 +1,7 @@
 package dev.eyecrasher.jukeboxplaylists;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -58,6 +59,33 @@ public final class UrlDiscCompat {
         return codec.encodeStart(NbtOps.INSTANCE, component.value()).result()
                 .filter(CompoundTag.class::isInstance).map(CompoundTag.class::cast)
                 .orElseGet(CompoundTag::new);
+    }
+
+    public static void syncListeners(JukeboxResync listeners, ServerLevel level, BlockPos pos,
+            ItemStack record, long elapsed, boolean playing, boolean restored) {
+        String kind = BuiltInRegistries.ITEM.getKey(record.getItem()).getNamespace();
+        CompoundTag data = record.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+        if (kind.equals("vinurl")) data = vinUrlData(record, data);
+        if (data == null) return;
+        String key = data.contains("music_url") ? "music_url" : "url";
+        String url = data.getStringOr(key, "");
+        int distance = 64;
+        float pitch = 1.0f;
+        listeners.tick(level, pos, playing ? record : null, elapsed,
+                (double) distance * distance, restored,
+                (player, offset) -> {
+                    JukeboxResync.markUrl(player, pos, offset);
+                    sendForListener(player, pos, kind, url, distance, pitch, true);
+                },
+                player -> {
+                    JukeboxResync.markUrl(player, pos, 0);
+                    sendForListener(player, pos, kind, url, distance, pitch, false);
+                });
+    }
+
+    private static void sendForListener(ServerPlayer player, BlockPos pos, String kind,
+            String url, int distance, float pitch, boolean play) {
+        UrlDiscPackets.vinUrl(player, pos, url, play);
     }
 
     public static void stop(Level level, BlockPos pos, ItemStack record) {

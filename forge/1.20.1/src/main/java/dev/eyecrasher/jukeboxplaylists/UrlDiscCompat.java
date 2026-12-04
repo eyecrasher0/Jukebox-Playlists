@@ -1,6 +1,8 @@
 package dev.eyecrasher.jukeboxplaylists;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
@@ -31,6 +33,32 @@ public final class UrlDiscCompat {
         if (data == null || data.getString(urlKey).isBlank()) return 0;
         int seconds = data.getInt(durationKey);
         return (seconds > 0 ? Math.min(seconds, MAX_DURATION_SECONDS) : DEFAULT_DURATION_SECONDS) * 20;
+    }
+
+    public static void syncListeners(JukeboxResync listeners, ServerLevel level, BlockPos pos,
+            ItemStack record, long elapsed, boolean playing, boolean restored) {
+        String kind = BuiltInRegistries.ITEM.getKey(record.getItem()).getNamespace();
+        CompoundTag data = record.getTag();
+        if (data == null) return;
+        String key = "song_url";
+        String url = data.getString(key);
+        int distance = Math.max(1, data.contains("song_radius") ? data.getInt("song_radius") : 64);
+        float pitch = data.contains("song_pitch") ? data.getFloat("song_pitch") : 1.0f;
+        listeners.tick(level, pos, playing ? record : null, elapsed,
+                (double) distance * distance, restored,
+                (player, offset) -> {
+                    JukeboxResync.markUrl(player, pos, offset);
+                    sendForListener(player, pos, kind, url, distance, pitch, true);
+                },
+                player -> {
+                    JukeboxResync.markUrl(player, pos, 0);
+                    sendForListener(player, pos, kind, url, distance, pitch, false);
+                });
+    }
+
+    private static void sendForListener(ServerPlayer player, BlockPos pos, String kind,
+            String url, int distance, float pitch, boolean play) {
+        UrlDiscPackets.musicBox(player, pos, play ? url : "", play ? distance : 0, pitch);
     }
 
     public static void stop(Level level, BlockPos pos, ItemStack record) {

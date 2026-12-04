@@ -10,6 +10,11 @@
     "JukeboxBlockMixin",
     "RecordSoundMixin"
   ],
+  "client": [
+    "PlaylistLevelEventMixin",
+    "PlaylistSoundMixin",
+    "PlaylistStreamMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   },

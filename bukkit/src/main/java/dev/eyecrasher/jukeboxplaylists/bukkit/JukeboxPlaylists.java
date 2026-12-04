@@ -4,6 +4,8 @@ import static dev.eyecrasher.jukeboxplaylists.bukkit.RecordingApprovals.amount;
 import static dev.eyecrasher.jukeboxplaylists.bukkit.RecordingApprovals.spaceFor;
 
 import java.io.IOException;
+import dev.eyecrasher.jukeboxplaylists.PlaybackAudience;
+import dev.eyecrasher.jukeboxplaylists.PlaybackMarkers;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.HashMap;
@@ -18,6 +20,7 @@ import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 import java.util.logging.Level;
 import org.bukkit.Bukkit;
+import org.bukkit.Effect;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -182,7 +185,7 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
             playback.resume = false;
             playback.setPending(chunk.chunk, block, null);
         } else {
-            playback.reconcileRecord(chunk.chunk, box, false);
+            playback.reconcileRecord(chunk.chunk, box);
         }
     }
 
@@ -612,7 +615,10 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
                 Playback playback = livePlayback(chunk, box, entry.getValue(), false);
                 entry.setValue(playback);
                 if (tick) playback.tick(chunk, box);
-                else playback.reconcileRecord(chunk, box, false);
+                else {
+                    playback.reconcileRecord(chunk, box);
+                    playback.saveElapsed(chunk, block);
+                }
             }
         }
     }
@@ -631,6 +637,8 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
         private Object recordingEntry;
         private Object recordingEntryStack;
         private long elapsed;
+        private final PlaybackAudience<Player> audience = new PlaybackAudience<>();
+        private Object sound;
 
         Playback(Chunk chunk, Jukebox box, Object identity, boolean loaded) {
             boxIdentity = identity;
@@ -640,7 +648,8 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
             reset(current, access.recordIdentity(box, current));
             boolean recording = access.isRecording(previous);
             advancePending = positions.restorePending(chunk, block, recording && previousStack == null ? null : previous);
-            resume = loaded && !access.nativeTiming() && previous != null && !recording && !advancePending;
+            resume = loaded && previous != null && !recording && !advancePending;
+            if (resume) elapsed = Math.max(0, positions.elapsed(chunk, block));
         }
 
         void tick(Chunk chunk, Jukebox box) {
@@ -650,6 +659,7 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
             boolean single = access.isSingleChest(chest);
             if (!single) {
                 detach();
+                syncListeners(block, null);
                 if (!advancePending) return;
             }
             if (!recordings.isEmpty()) {
@@ -657,12 +667,14 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
                 if (chestState instanceof Chest) recordings.update(((Chest) chestState).getBlockInventory());
             }
             boolean reattached = !attached;
-            ItemStack current = reconcileRecord(chunk, box, reattached);
+            ItemStack current = reconcileRecord(chunk, box);
             if (!single) return;
             attached = true;
             if (current == null) {
+                syncListeners(block, null);
                 advance(chunk, box, chest, null);
             } else if (access.isRecording(current)) {
+                syncListeners(block, null);
                 if (lazo == null || !lazo.ready()) {
                     if (advancePending) advance(chunk, box, chest, current);
                     return;
@@ -677,28 +689,71 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
                     if (++elapsed >= 20) advance(chunk, box, chest, current);
                 }
             } else if (access.nativeTiming()) {
-                if (box.isPlaying()) setPending(chunk, block, null);
-                else if (reattached && !advancePending && position != -1) access.start(box);
-                else advance(chunk, box, chest, current);
+                if (box.isPlaying()) {
+                    tickPlayback(chunk, block, current);
+                    setPending(chunk, block, null);
+                } else if (reattached && !advancePending && position != -1) {
+                    elapsed = 0;
+                    resume = false;
+                    access.start(box);
+                } else {
+                    syncListeners(block, null);
+                    advance(chunk, box, chest, current);
+                }
             } else {
                 long duration = JukeboxAccess.duration(current);
-                if (resume && duration > 0) access.start(box);
-                resume = false;
-                if (advancePending || (duration > 0 && ++elapsed >= duration + 20)) {
+                if (!advancePending && (duration <= 0 || elapsed < duration)) tickPlayback(chunk, block, current);
+                else syncListeners(block, null);
+                if (advancePending || (duration > 0 && elapsed >= duration + 20)) {
                     advance(chunk, box, chest, current);
+                } else if (duration > 0 && elapsed >= duration) {
+                    ++elapsed;
                 }
             }
         }
 
-        private ItemStack reconcileRecord(Chunk chunk, Jukebox box, boolean reattached) {
+        private void tickPlayback(Chunk chunk, Block block, ItemStack current) {
+            if (sound == null) sound = access.recordEffectData(current, block.getWorld());
+            syncListeners(block, sound == null ? null : previous);
+            resume = false;
+            if (++elapsed % 20 == 0) saveElapsed(chunk, block);
+        }
+
+        private void saveElapsed(Chunk chunk, Block block) {
+            if (previous != null && !access.isRecording(previous)) {
+                positions.elapsed(chunk, block, (int) Math.min(elapsed, PlaybackAudience.MAX_SEEK_TICKS));
+            }
+        }
+
+        private void syncListeners(Block block, ItemStack current) {
+            Location at = block.getLocation();
+            Object cue = sound;
+            audience.update(current, elapsed, resume, at.getWorld().getPlayers(),
+                    player -> {
+                        Location playerLocation = player.getLocation();
+                        return playerLocation.getWorld() == at.getWorld()
+                                && playerLocation.distanceSquared(at) < PlaybackAudience.HEARING_DISTANCE_SQUARED;
+                    },
+                    (player, tick) -> tasks.entity(player, () -> {
+                        if (player.getWorld() != at.getWorld()) return;
+                        player.playEffect(at, Effect.RECORD_PLAY, PlaybackMarkers.encode(tick));
+                        player.playEffect(at, Effect.RECORD_PLAY, cue);
+                    }),
+                    player -> tasks.entity(player, () -> {
+                        if (player.getWorld() == at.getWorld()) access.stopFor(player, at);
+                    }));
+        }
+
+        private ItemStack reconcileRecord(Chunk chunk, Jukebox box) {
             ItemStack current = access.record(box);
             Object stack = access.recordIdentity(box, current);
             boolean changed = previousStack != stack || !Objects.equals(previous, current);
-            if (changed || reattached) reset(current, stack);
+            if (changed) reset(current, stack);
             if (changed || current == null) {
                 resume = false;
                 Block block = box.getBlock();
                 setPending(chunk, block, null);
+                positions.elapsed(chunk, block, 0);
                 if (position == REPEATING) setPosition(chunk, block, -1);
             }
             return current;
@@ -707,6 +762,7 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
         private void reset(ItemStack record, Object stack) {
             previous = record == null ? null : record.clone();
             previousStack = stack;
+            sound = null;
             recordingPlayer = null;
             if (!access.isRecording(record)) rememberEntry(null);
             elapsed = 0;
@@ -810,6 +866,8 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
             ItemStack current = access.record(installed);
             reset(current, access.recordIdentity(installed, current));
             if (!record.equals(current)) return;
+            positions.elapsed(box.getBlock().getChunk(), box.getBlock(), 0);
+            resume = false;
             recordingPlayer = approver;
             if (lazo != null) {
                 lazo.changed(box.getBlock(), custom ? record : null);

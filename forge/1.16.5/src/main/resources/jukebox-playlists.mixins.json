@@ -13,6 +13,11 @@
   "server": [
     "LazoLegacyPositionMixin"
   ],
+  "client": [
+    "PlaylistLevelEventMixin",
+    "PlaylistSoundMixin",
+    "PlaylistStreamMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   },

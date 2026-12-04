@@ -7,6 +7,9 @@ import java.util.WeakHashMap;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockJukebox.TileEntityJukebox;
 import net.minecraft.init.Blocks;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.network.play.server.S28PacketEffect;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemRecord;
@@ -70,6 +73,7 @@ final class Playlists {
         private static final int REPEATING = -2;
         private ItemStack previous;
         private long elapsed;
+        private final PlaybackAudience<EntityPlayer> audience = new PlaybackAudience<>();
         private boolean resume;
 
         private int position;
@@ -77,6 +81,7 @@ final class Playlists {
         Playback(WorldServer world, TileEntityJukebox box, boolean loaded) {
             position = PlaylistPositions.get(world, box);
             previous = box.func_145856_a();
+            elapsed = loaded ? PlaylistPositions.elapsed(world, box) : 0;
             resume = loaded && !empty(previous);
         }
 
@@ -87,14 +92,30 @@ final class Playlists {
                 elapsed = 0;
                 resume = false;
             }
+            syncPlayback(world, box, current);
             if (empty(current)) {
+                PlaylistPositions.elapsed(world, box, 0);
                 advance(world, box, chest, null);
             } else if (current.getItem() instanceof ItemRecord) {
-                if (resume) sound(world, box, current);
                 long length = length((ItemRecord) current.getItem());
-                if (++elapsed >= length + 20 && length > 0) advance(world, box, chest, current);
+                PlaylistPositions.elapsed(world, box, ++elapsed);
+                if (elapsed >= length + 20 && length > 0) advance(world, box, chest, current);
             }
             resume = false;
+        }
+
+        @SuppressWarnings("unchecked")
+        private void syncPlayback(WorldServer world, TileEntityJukebox box, ItemStack record) {
+            int sound = empty(record) || !(record.getItem() instanceof ItemRecord)
+                    ? 0 : Item.getIdFromItem(record.getItem());
+            audience.update(sound == 0 ? null : record, elapsed, resume, (List<EntityPlayer>) world.playerEntities,
+                    player -> player instanceof EntityPlayerMP && player.getDistanceSq(box.xCoord, box.yCoord, box.zCoord)
+                            < PlaybackAudience.HEARING_DISTANCE_SQUARED,
+                    (player, offset) -> {
+                        send((EntityPlayerMP) player, box.xCoord, box.yCoord, box.zCoord, PlaybackAudience.SEEK_EVENT, offset);
+                        send((EntityPlayerMP) player, box.xCoord, box.yCoord, box.zCoord, 1005, sound);
+                    },
+                    player -> send((EntityPlayerMP) player, box.xCoord, box.yCoord, box.zCoord, 1005, 0));
         }
 
         private void advance(WorldServer world, TileEntityJukebox box, IInventory chest, ItemStack current) {
@@ -130,6 +151,7 @@ final class Playlists {
             sound(world, box, record);
             previous = box.func_145856_a();
             elapsed = 0;
+            PlaylistPositions.elapsed(world, box, 0);
             box.markDirty();
         }
     }
@@ -141,6 +163,10 @@ final class Playlists {
         ResourceLocation sound = record.getRecordResource(defaultSound);
         if (sound == null) sound = new ResourceLocation(defaultSound);
         return LegacyDiscLengths.ticks(sound.toString(), record.getUnlocalizedName());
+    }
+
+    private static void send(EntityPlayerMP player, int x, int y, int z, int event, int data) {
+        player.playerNetServerHandler.sendPacket(new S28PacketEffect(event, x, y, z, data, false));
     }
 
     private static void sound(WorldServer world, TileEntityJukebox box, ItemStack record) {

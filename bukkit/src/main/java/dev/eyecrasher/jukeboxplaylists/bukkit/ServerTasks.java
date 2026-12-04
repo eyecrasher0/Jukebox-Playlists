@@ -18,6 +18,8 @@ final class ServerTasks {
     private final Method repeatRegion;
     private final Method executeGlobal;
     private final Method cancel;
+    private final Method entityScheduler;
+    private final Method executeEntity;
     private final Method ownsEntity = optional(Bukkit.class, "isOwnedByCurrentRegion", Entity.class);
     private final Method ownsLocation = optional(Bukkit.class, "isOwnedByCurrentRegion", Location.class);
 
@@ -26,7 +28,7 @@ final class ServerTasks {
         Method scheduler = optional(Bukkit.class, "getRegionScheduler");
         if (scheduler == null) {
             regions = global = null;
-            executeRegion = repeatRegion = executeGlobal = cancel = null;
+            executeRegion = repeatRegion = executeGlobal = cancel = entityScheduler = executeEntity = null;
             return;
         }
         regions = scheduler.invoke(null);
@@ -38,6 +40,8 @@ final class ServerTasks {
                                       Consumer.class, long.class, long.class);
         executeGlobal = globalScheduler.getReturnType().getMethod("execute", Plugin.class, Runnable.class);
         cancel = repeatRegion.getReturnType().getMethod("cancel");
+        entityScheduler = Entity.class.getMethod("getScheduler");
+        executeEntity = entityScheduler.getReturnType().getMethod("execute", Plugin.class, Runnable.class, Runnable.class, long.class);
     }
 
     void global(Runnable action) {
@@ -48,6 +52,11 @@ final class ServerTasks {
     void region(World world, int x, int z, Runnable action) {
         if (regions == null) Bukkit.getScheduler().runTask(plugin, action);
         else call(executeRegion, regions, plugin, world, x, z, action);
+    }
+
+    void entity(Entity entity, Runnable action) {
+        if (owns(entity)) action.run();
+        else call(executeEntity, call(entityScheduler, entity), plugin, action, null, 1L);
     }
 
     boolean owns(Entity entity) {

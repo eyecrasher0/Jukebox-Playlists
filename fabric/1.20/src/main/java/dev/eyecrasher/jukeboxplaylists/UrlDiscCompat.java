@@ -40,6 +40,37 @@ public final class UrlDiscCompat {
         return (seconds > 0 ? Math.min(seconds, MAX_DURATION_SECONDS) : DEFAULT_DURATION_SECONDS) * 20;
     }
 
+    public static void syncListeners(JukeboxResync listeners, ServerLevel level, BlockPos pos,
+            ItemStack record, long elapsed, boolean playing, boolean restored) {
+        String kind = BuiltInRegistries.ITEM.getKey(record.getItem()).getNamespace();
+        CompoundTag data = record.getTag();
+        if (data == null) return;
+        boolean musicBox = kind.equals("musicbox");
+        String key = musicBox ? "song_url" : data.contains("music_url") ? "music_url" : "url";
+        String url = data.getString(key);
+        int distance = musicBox ? Math.max(1, data.contains("song_radius") ? data.getInt("song_radius") : 64) : 64;
+        float pitch = musicBox && data.contains("song_pitch") ? data.getFloat("song_pitch") : 1.0f;
+        listeners.tick(level, pos, playing ? record : null, elapsed,
+                (double) distance * distance, restored,
+                (player, offset) -> {
+                    JukeboxResync.markUrl(player, pos, offset);
+                    sendForListener(player, pos, kind, url, distance, pitch, true);
+                },
+                player -> {
+                    JukeboxResync.markUrl(player, pos, 0);
+                    sendForListener(player, pos, kind, url, distance, pitch, false);
+                });
+    }
+
+    private static void sendForListener(ServerPlayer player, BlockPos pos, String kind,
+            String url, int distance, float pitch, boolean play) {
+        if (kind.equals("musicbox")) {
+            UrlDiscPackets.musicBox(player, pos, play ? url : "", play ? distance : 0, pitch);
+            return;
+        }
+        VinUrl.send(player, pos, play ? url : "");
+    }
+
     public static void stop(Level level, BlockPos pos, ItemStack record) {
         switch (BuiltInRegistries.ITEM.getKey(record.getItem()).getNamespace()) {
             case "musicbox" -> MusicBox.stop(level, pos);
@@ -72,14 +103,17 @@ public final class UrlDiscCompat {
     private static final class VinUrl {
         private static final ResourceLocation CHANNEL = new ResourceLocation("vinurl", "play_sound");
 
+        static void send(ServerPlayer player, BlockPos pos, String url) {
+            if (!ServerPlayNetworking.canSend(player, CHANNEL)) return;
+            FriendlyByteBuf message = PacketByteBufs.create();
+            message.writeBlockPos(pos);
+            message.writeUtf(url);
+            ServerPlayNetworking.send(player, CHANNEL, message);
+        }
+
         static void stop(Level level, BlockPos pos, ItemStack record) {
             for (ServerPlayer player : ((ServerLevel) level).players()) {
-                if (ServerPlayNetworking.canSend(player, CHANNEL)) {
-                    FriendlyByteBuf message = PacketByteBufs.create();
-                    message.writeBlockPos(pos);
-                    message.writeUtf("");
-                    ServerPlayNetworking.send(player, CHANNEL, message);
-                }
+                send(player, pos, "");
             }
         }
     }

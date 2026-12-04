@@ -10,7 +10,7 @@ import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.ChunkEvent;
 
-@Mod(modid = "jukebox_playlists", name = "Jukebox Playlists", version = "1.1.1",
+@Mod(modid = "jukebox_playlists", name = "Jukebox Playlists", version = "1.1.3",
         acceptedMinecraftVersions = "[1.7.10]", acceptableRemoteVersions = "*")
 public final class JukeboxPlaylistsMod {
     private final Playlists playlists = new Playlists();

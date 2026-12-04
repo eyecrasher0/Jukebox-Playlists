@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.3
+
+- Preserve the current disc and elapsed playback when the jukebox chunk unloads.
+- Resume sound for returning players. Clients with the mod can seek to the saved position.
+
 ## 1.1.2
 
 - Added optional Music Box and VinURL disc playback on compatible Minecraft and loader versions. Playlists use the disc's saved duration, default to five minutes when it has none, and skip blank discs.

@@ -9,6 +9,9 @@ import net.minecraft.block.BlockJukebox;
 import net.minecraft.block.BlockJukebox.TileEntityJukebox;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.network.play.server.S28PacketEffect;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemRecord;
@@ -25,6 +28,7 @@ import net.minecraft.world.chunk.Chunk;
 
 final class Playlists {
     private static final String CURSOR = "jukebox_playlists:position";
+    private static final String ELAPSED = "jukebox_playlists:elapsed";
     private static final String ADVANCE_PENDING = "jukebox_playlists:advance_pending";
     private final Map<TileEntityJukebox, Playback> active = new WeakHashMap<>();
     private final List<TileEntityJukebox> ticking = new ArrayList<>();
@@ -44,15 +48,20 @@ final class Playlists {
         for (int i = 0; i < tiles.tagCount(); i++) {
             NBTTagCompound tile = tiles.getCompoundTagAt(i);
             NBTTagCompound forgeData = tile.getCompoundTag("ForgeData");
-            if (!forgeData.hasKey(ADVANCE_PENDING)) continue;
             BlockPos pos = new BlockPos(tile.getInteger("x"), tile.getInteger("y"), tile.getInteger("z"));
             TileEntity live = chunk.getTileEntityMap().get(pos);
+            if (!(live instanceof TileEntityJukebox)) continue;
             Playback playback = active.get(live);
             NBTTagCompound saved = (NBTTagCompound) forgeData.copy();
             if (playback == null || !playback.pendingFor((TileEntityJukebox) live)) {
                 saved.removeTag(ADVANCE_PENDING);
             }
-            tile.setTag("ForgeData", saved);
+            if (playback != null && playback.previous == ((TileEntityJukebox) live).getRecord()
+                    && !empty(playback.previous) && playback.elapsed > 0) {
+                saved.setLong(ELAPSED, playback.elapsed);
+            } else saved.removeTag(ELAPSED);
+            if (!saved.hasNoTags()) tile.setTag("ForgeData", saved);
+            else tile.removeTag("ForgeData");
         }
     }
 
@@ -92,6 +101,7 @@ final class Playlists {
     private static final class Playback {
         private ItemStack previous;
         private long elapsed;
+        private final PlaybackAudience<EntityPlayer> audience = new PlaybackAudience<>();
         private boolean resume;
         private boolean pending;
 
@@ -99,6 +109,7 @@ final class Playlists {
             previous = box.getRecord();
             pending = box.getTileData().hasKey(ADVANCE_PENDING);
             if (pending && (!loaded || !matchesPending(box, previous))) setPending(box, null);
+            elapsed = loaded ? Math.max(0, box.getTileData().getLong(ELAPSED)) : 0;
             resume = loaded && !pending && !empty(previous);
         }
 
@@ -110,15 +121,14 @@ final class Playlists {
                 resume = false;
                 setPending(box, null);
             }
+            syncPlayback(world, box, chest == null || pending ? null : current);
             if (empty(current)) {
                 setPending(box, null);
                 if (canAdvance) advance(world, box, chest, null);
             } else if (current.getItem() instanceof ItemRecord) {
-                if (resume) {
-                    if (chest == null) return;
-                    sound(world, box, current);
-                }
+                if (resume && chest == null) return;
                 long length = length((ItemRecord) current.getItem());
+                if (!pending && chest != null) world.getChunkFromBlockCoords(box.getPos()).setChunkModified();
                 if (pending || (++elapsed >= length + 20 && length > 0)) {
                     setPending(box, canAdvance ? null : current);
                     if (canAdvance) advance(world, box, chest, current);
@@ -144,6 +154,20 @@ final class Playlists {
             if (pending) box.getTileData().setTag(ADVANCE_PENDING, record.writeToNBT(new NBTTagCompound()).copy());
             else box.getTileData().removeTag(ADVANCE_PENDING);
             box.markDirty();
+        }
+
+        private void syncPlayback(WorldServer world, TileEntityJukebox box, ItemStack record) {
+            BlockPos pos = box.getPos();
+            int sound = empty(record) || !(record.getItem() instanceof ItemRecord)
+                    ? 0 : Item.getIdFromItem(record.getItem());
+            audience.update(sound == 0 ? null : record, elapsed, resume, world.playerEntities,
+                    player -> player instanceof EntityPlayerMP && player.getDistanceSq(pos.getX(), pos.getY(), pos.getZ())
+                            < PlaybackAudience.HEARING_DISTANCE_SQUARED,
+                    (player, offset) -> {
+                        send((EntityPlayerMP) player, pos, PlaybackAudience.SEEK_EVENT, offset);
+                        send((EntityPlayerMP) player, pos, 1005, sound);
+                    },
+                    player -> send((EntityPlayerMP) player, pos, 1005, 0));
         }
 
         private void advance(WorldServer world, TileEntityJukebox box, IInventory chest, ItemStack current) {
@@ -193,6 +217,10 @@ final class Playlists {
         ResourceLocation sound = record.getRecordResource(defaultSound);
         if (sound == null) sound = new ResourceLocation(defaultSound);
         return LegacyDiscLengths.ticks(sound.toString(), record.getUnlocalizedName());
+    }
+
+    private static void send(EntityPlayerMP player, BlockPos pos, int event, int data) {
+        player.playerNetServerHandler.sendPacket(new S28PacketEffect(event, pos, data, false));
     }
 
     private static void sound(WorldServer world, TileEntityJukebox box, ItemStack record) {

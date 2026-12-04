@@ -9,6 +9,12 @@
     "LazoPlaybackMixin",
     "JukeboxBlockMixin"
   ],
+  "client": [
+    "PlaylistLevelEventMixin",
+    "PlaylistSoundMixin",
+    "PlaylistStreamMixin",
+    "PlaylistUrlSoundMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

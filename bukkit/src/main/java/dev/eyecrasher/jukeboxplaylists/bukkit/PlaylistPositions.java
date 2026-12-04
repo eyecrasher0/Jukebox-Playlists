@@ -21,6 +21,7 @@ import org.bukkit.plugin.Plugin;
 /** Stores the cursor with its chunk. Bukkit 1.12.2 has no persistent data API. */
 final class PlaylistPositions {
     private static final String SLOT = "slot";
+    private static final String ELAPSED = "elapsed";
     private static final String PENDING = "pending";
     private final Properties legacy = new Properties();
     private final Path legacyFile;
@@ -57,14 +58,26 @@ final class PlaylistPositions {
     }
 
     int load(Chunk chunk, Block block) {
+        return number(chunk, block, SLOT, -1);
+    }
+
+    int elapsed(Chunk chunk, Block block) {
+        return number(chunk, block, ELAPSED, 0);
+    }
+
+    void elapsed(Chunk chunk, Block block, int elapsed) {
+        storeNumber(chunk, block, ELAPSED, elapsed, 0);
+    }
+
+    private int number(Chunk chunk, Block block, String property, int absent) {
         if (container != null) {
-            Object value = ServerTasks.call(get, ServerTasks.call(container, chunk), key(block, SLOT), integer);
-            return value instanceof Integer ? (Integer) value : -1;
+            Object value = ServerTasks.call(get, ServerTasks.call(container, chunk), key(block, property), integer);
+            return value instanceof Integer ? (Integer) value : absent;
         }
         try {
-            return Integer.parseInt(legacy.getProperty(legacyKey(block, SLOT), "-1"));
+            return Integer.parseInt(legacy.getProperty(legacyKey(block, property), Integer.toString(absent)));
         } catch (NumberFormatException invalid) {
-            return -1;
+            return absent;
         }
     }
 
@@ -96,13 +109,17 @@ final class PlaylistPositions {
     }
 
     void store(Chunk chunk, Block block, int slot) {
+        storeNumber(chunk, block, SLOT, slot, -1);
+    }
+
+    private void storeNumber(Chunk chunk, Block block, String property, int value, int absent) {
         if (container != null) {
             Object data = ServerTasks.call(container, chunk);
-            Object positionKey = key(block, SLOT);
-            if (slot == -1) ServerTasks.call(remove, data, positionKey);
-            else ServerTasks.call(set, data, positionKey, integer, slot);
+            Object positionKey = key(block, property);
+            if (value == absent) ServerTasks.call(remove, data, positionKey);
+            else ServerTasks.call(set, data, positionKey, integer, value);
         } else {
-            storeLegacy(block, SLOT, slot == -1 ? null : Integer.toString(slot));
+            storeLegacy(block, property, value == absent ? null : Integer.toString(value));
         }
     }
 
@@ -125,6 +142,7 @@ final class PlaylistPositions {
 
     void clear(Chunk chunk, Block block) {
         store(chunk, block, -1);
+        elapsed(chunk, block, 0);
         pending(chunk, block, null);
     }
 

@@ -14,7 +14,7 @@ import org.objectweb.asm.Opcodes;
 @IFMLLoadingPlugin.TransformerExclusions("dev.eyecrasher.jukeboxplaylists.JukeboxRemovalHook")
 public final class JukeboxRemovalHook implements IFMLLoadingPlugin, IClassTransformer {
     @Override public String[] getASMTransformerClass() {
-        return new String[]{getClass().getName()};
+        return new String[]{getClass().getName(), "dev.eyecrasher.jukeboxplaylists.LegacySoundHook"};
     }
 
     @Override public String getModContainerClass() { return null; }

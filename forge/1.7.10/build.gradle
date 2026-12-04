@@ -4,7 +4,7 @@ buildscript {
 }
 apply plugin: 'forge'
 group='dev.eyecrasher.jukeboxplaylists'
-version='1.1.1'
+version='1.1.3'
 archivesBaseName='jukebox-playlists-forge-1.7.10'
 sourceCompatibility=targetCompatibility='1.8'
 minecraft { version='1.7.10-10.13.4.1614-1.7.10'; runDir='run' }
@@ -12,6 +12,8 @@ getVersionJson.url = 'https://piston-meta.mojang.com/v1/packages/ed5d8789ed29872
 getAssetsIndex.url = 'https://launchermeta.mojang.com/v1/packages/1863782e33ce7b584fc45b037325a1964e095d3e/1.7.10.json'
 downloadClient.url = new net.minecraftforge.gradle.delayed.DelayedString(project, 'https://launcher.mojang.com/v1/objects/e80d9b3bf5085002218d4be59e668bac718abbc6/client.jar')
 downloadServer.url = new net.minecraftforge.gradle.delayed.DelayedString(project, 'https://launcher.mojang.com/v1/objects/952438ac4e01b4d115c5fc38f891710c4941df29/server.jar')
+
+sourceSets.main.java.srcDirs('../../fabric/shared/java', '../shared/legacy-audio')
 
 tasks.withType(JavaCompile) { options.encoding = 'UTF-8' }
 processResources {

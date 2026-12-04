@@ -13,6 +13,7 @@ Turn a chest above a jukebox into a looping music disc playlist in Minecraft.
 
 For singleplayer or LAN, install the matching mod in the host's Minecraft instance. For a dedicated server, install the matching JAR on the server. Players can join without Jukebox Playlists.
 Place a single chest directly above a jukebox and add music discs. Each completed track returns to the chest, and the jukebox takes the next disc in slot order. The queue loops automatically.
+When the jukebox chunk unloads, the playlist saves its current track and elapsed time. Install the matching mod on the client to hear the track resume from that position. A vanilla client starts the current disc from the beginning while the server keeps the playlist on its saved schedule. LazoDiscs handles its own voice playback.
 Vanilla and modded discs need no duration configuration. LazoDiscs recordings use their actual playback completion on supported LazoDiscs and Plasmo Voice setups. Forge 1.20.2 with LazoDiscs 1.0.7 uses the Plasmo Voice fix from the [1.0.1 release](https://github.com/eyecrasher0/Jukebox-Playlists/releases/tag/v1.0.1).
 Music Box and VinURL are optional. Their recorded discs use the duration stored on the disc, with a five-minute default when no duration is available. Blank discs stay in the chest. Players hear URL audio through the corresponding disc mod.
 On Fabric, Forge and NeoForge, playlists skip LazoDiscs recordings when the LazoDiscs setting requires player permission. Players with permission can still start a recording at the jukebox.

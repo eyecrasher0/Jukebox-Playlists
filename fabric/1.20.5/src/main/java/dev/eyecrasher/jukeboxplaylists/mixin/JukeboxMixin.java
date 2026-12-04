@@ -1,6 +1,8 @@
 package dev.eyecrasher.jukeboxplaylists.mixin;
 
+import dev.eyecrasher.jukeboxplaylists.JukeboxResync;
 import dev.eyecrasher.jukeboxplaylists.PlaylistJukebox;
+import net.minecraft.server.level.ServerLevel;
 import dev.eyecrasher.jukeboxplaylists.Playlists;
 import dev.eyecrasher.jukeboxplaylists.Platform;
 import dev.eyecrasher.jukeboxplaylists.LazoDiscsCompat;
@@ -25,6 +27,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(JukeboxBlockEntity.class)
 public abstract class JukeboxMixin implements PlaylistJukebox {
+    @Unique private JukeboxResync playlist$resync;
+    @Unique private boolean playlist$restored;
     @Unique private int playlist$cursor = -1;
     @Unique private int playlist$advanceDelay = -1;
     @Unique private ItemStack playlist$finishedItem = ItemStack.EMPTY;
@@ -76,6 +80,7 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
                 playlist$markFinished(current, 0);
             }
         }
+        playlist$syncPlayback(jukebox, (ServerLevel) level, current, custom);
         if (playlist$current().isEmpty()) {
             Playlists.advance(this, false);
         } else if (playlist$advanceDelay == 0 && playlist$hasCompletion(playlist$current())
@@ -110,6 +115,28 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
         return true;
     }
 
+
+    @Unique
+    private void playlist$syncPlayback(JukeboxBlockEntity jukebox, ServerLevel level, ItemStack record, boolean custom) {
+        BlockPos pos = jukebox.getBlockPos();
+        int urlDuration = custom ? -1 : UrlDiscCompat.durationTicks(record);
+        boolean playing = !custom && !record.isEmpty() && playlist$advanceDelay < 0
+                && isPlaying && Playlists.hasPlaylist(level, pos);
+        int song = playing && urlDuration < 0 ? Item.getId(record.getItem()) : -1;
+        if (playing) level.getChunkAt(pos).setUnsaved(true);
+        if (song >= 0 || playing && urlDuration > 0 || playlist$resync != null) {
+            if (playlist$resync == null) playlist$resync = new JukeboxResync();
+            if (urlDuration > 0) {
+                UrlDiscCompat.syncListeners(playlist$resync, level, pos, record, tickCount - recordStartedTick,
+                        playing, playlist$restored);
+            } else {
+                playlist$resync.tick(level, pos, song >= 0 ? record : null, tickCount - recordStartedTick,
+                        song, 1011, playlist$restored);
+            }
+        }
+        playlist$restored = false;
+    }
+
     @Override public void playlist$customFinished() {
         playlist$markFinished(playlist$current(), 20);
     }
@@ -133,6 +160,7 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
     private void playlist$load(net.minecraft.nbt.CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries, CallbackInfo ci) {
         playlist$cursor = tag.contains("playlist_position") ? tag.getInt("playlist_position") : -1;
         ItemStack current = playlist$current();
+        playlist$restored = !current.isEmpty();
         boolean pending = tag.getInt("jukebox_playlists:advance_pending") != 0 && !current.isEmpty();
         playlist$advanceDelay = pending ? (LazoDiscsCompat.isCustom(current) ? 20 : 0) : -1;
         playlist$finishedItem = pending ? current : ItemStack.EMPTY;
