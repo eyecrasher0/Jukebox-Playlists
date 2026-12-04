@@ -11,6 +11,7 @@ dependencies { modImplementation 'net.fabricmc.fabric-api:fabric-api:0.100.8+1.2
 loom.runs { server { runDir 'build/run/server'; programArg 'nogui' } }
 
 sourceSets.main.java.srcDirs('../../fabric/shared/java', '../../fabric/shared/server', '../../fabric/shared/client', '../../fabric/shared/url-audio')
+sourceSets.main.java.exclude('**/PlaylistUrlSongMixin.java', '**/UrlSongPlayer.java')
 
 version = '1.1.3'
 group = 'dev.eyecrasher.jukeboxplaylists'

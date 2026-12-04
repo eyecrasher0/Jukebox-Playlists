@@ -5,6 +5,7 @@ import dev.eyecrasher.jukeboxplaylists.PlaybackMarkers;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CompletionException;
@@ -25,7 +26,7 @@ public final class PlaybackSeek {
     private PlaybackSeek() {}
 
     private static void updateUrlLevel(Object level) {
-        if (level != urlLevel.get()) {
+        if (level == null || level != urlLevel.get()) {
             URL_SEEKS.clear();
             urlLevel = new WeakReference<>(level);
         }
@@ -35,10 +36,18 @@ public final class PlaybackSeek {
         updateUrlLevel(level);
         if (event == PlaybackAudience.URL_SEEK_EVENT || event == PlaybackAudience.MUSIC_BOX_SEEK_EVENT) {
             URL_SEEKS.remove(pos);
-            if (data > 0 && level != null) {
+            if (data >= 0 && level != null) {
                 long now = System.nanoTime();
                 URL_SEEKS.values().removeIf(seek -> !seek.accepted && now - seek.expires >= 0);
-                if (URL_SEEKS.size() >= 64) URL_SEEKS.remove(URL_SEEKS.keySet().iterator().next());
+                if (URL_SEEKS.size() >= 64) {
+                    Iterator<UrlSeek> marks = URL_SEEKS.values().iterator();
+                    while (marks.hasNext()) {
+                        if (!marks.next().accepted) {
+                            marks.remove();
+                            break;
+                        }
+                    }
+                }
                 URL_SEEKS.put(pos, new UrlSeek(pos, event, data, now + 120_000_000_000L));
             }
             return true;
@@ -66,17 +75,27 @@ public final class PlaybackSeek {
     }
 
     public static <T> Consumer<T> carryUrl(Consumer<T> callback) {
+        return carryUrl(callback, false);
+    }
+
+    public static <T> Consumer<T> carryUrlCompletion(Consumer<T> callback) {
+        return carryUrl(callback, true);
+    }
+
+    private static <T> Consumer<T> carryUrl(Consumer<T> callback, boolean completeDownload) {
         UrlSeek seek = currentUrl();
         if (seek == null) return callback;
-        return value -> runWithUrl(seek, () -> callback.accept(value));
+        return value -> Minecraft.getInstance().execute(
+                () -> runWithUrl(seek, () -> callback.accept(value), completeDownload));
     }
 
     public static Runnable carryUrl(Runnable callback) {
         UrlSeek seek = currentUrl();
-        return seek == null ? callback : () -> runWithUrl(seek, callback);
+        return seek == null ? callback : () -> Minecraft.getInstance().execute(() -> runWithUrl(seek, callback, false));
     }
 
-    private static void runWithUrl(UrlSeek seek, Runnable callback) {
+    private static void runWithUrl(UrlSeek seek, Runnable callback, boolean completeDownload) {
+        if (!completeDownload && !isCurrentUrl(seek)) return;
         UrlSeek previous = currentUrl();
         URL_START.set(seek);
         try {
@@ -91,9 +110,18 @@ public final class PlaybackSeek {
         return URL_START.get();
     }
 
-    public static synchronized int takeUrl(UrlSeek seek) {
+    public static synchronized boolean isCurrentUrl(UrlSeek seek) {
         updateUrlLevel(Minecraft.getInstance().level);
-        return URL_SEEKS.remove(seek.position, seek) ? seek.ticks : 0;
+        return URL_SEEKS.get(seek.position) == seek;
+    }
+
+    public static int urlOffset(UrlSeek seek) {
+        return isCurrentUrl(seek) ? seek.ticks : 0;
+    }
+
+    public static synchronized boolean finishUrl(UrlSeek seek) {
+        updateUrlLevel(Minecraft.getInstance().level);
+        return URL_SEEKS.remove(seek.position, seek);
     }
 
     public interface UrlSound {

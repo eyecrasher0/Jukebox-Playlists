@@ -34,6 +34,16 @@ public final class PlaybackAudience<P> {
         return recipients;
     }
 
+    public boolean tracks(Object current) {
+        return current != null && record == current;
+    }
+
+    public boolean release(Object current) {
+        if (!tracks(current)) return false;
+        listeners.clear();
+        return true;
+    }
+
     public void update(Object current, long tick, Predicate<P> initialCue, Supplier<? extends Iterable<P>> players,
             Predicate<P> inRange, BiConsumer<P, Integer> start, Consumer<P> stop) {
         update(current, tick, initialCue, players, inRange, start, stop, false);

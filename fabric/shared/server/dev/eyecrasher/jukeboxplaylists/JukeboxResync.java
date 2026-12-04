@@ -17,6 +17,14 @@ public final class JukeboxResync {
 
     private final PlaybackAudience<ServerPlayer> audience = new PlaybackAudience<>();
 
+    public boolean tracks(Object record) {
+        return audience.tracks(record);
+    }
+
+    public boolean release(Object record) {
+        return audience.release(record);
+    }
+
     public void tick(ServerLevel level, BlockPos pos, Object record, long elapsed, int song,
             int stopEvent, boolean restored) {
         tick(level, pos, record, elapsed, PlaybackAudience.HEARING_DISTANCE_SQUARED, false, restored,
@@ -30,6 +38,17 @@ public final class JukeboxResync {
     public void tick(ServerLevel level, BlockPos pos, Object record, long elapsed,
             double rangeSquared, boolean centered, boolean restored, BiConsumer<ServerPlayer, Integer> start,
             Consumer<ServerPlayer> stop) {
+        tick(level, pos, record, elapsed, rangeSquared, centered, centered, restored, start, stop);
+    }
+
+    public void tickVinUrl(ServerLevel level, BlockPos pos, Object record, long elapsed,
+            boolean centered, boolean restored, BiConsumer<ServerPlayer, Integer> start, Consumer<ServerPlayer> stop) {
+        tick(level, pos, record, elapsed, PlaybackAudience.HEARING_DISTANCE_SQUARED, centered, true, restored, start, stop);
+    }
+
+    private void tick(ServerLevel level, BlockPos pos, Object record, long elapsed,
+            double rangeSquared, boolean centered, boolean inclusive, boolean restored,
+            BiConsumer<ServerPlayer, Integer> start, Consumer<ServerPlayer> stop) {
         Map<Integer, Vec3> cue = ((InitialCues) (Object) level).playlist$takeCue(record);
         double center = centered ? 0.5 : 0.0;
         double x = pos.getX() + center;
@@ -37,7 +56,7 @@ public final class JukeboxResync {
         double z = pos.getZ() + center;
         Predicate<Vec3> inRange = position -> {
             double distance = position.distanceToSqr(x, y, z);
-            return centered ? distance <= rangeSquared : distance < rangeSquared;
+            return inclusive ? distance <= rangeSquared : distance < rangeSquared;
         };
         audience.update(level.getGameTime(), record, elapsed, restored || cue == null ? null : player -> {
                     Vec3 position = cue.get(player.getId());
@@ -50,7 +69,7 @@ public final class JukeboxResync {
     }
 
     static void markUrl(ServerPlayer player, BlockPos pos, int event, int offset) {
-        if (offset > 0) send(player, pos, event, offset);
+        if (offset >= 0) send(player, pos, event, offset);
     }
 
     private static void send(ServerPlayer player, BlockPos pos, int event, int data) {

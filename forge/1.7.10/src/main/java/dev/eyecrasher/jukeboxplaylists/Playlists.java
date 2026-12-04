@@ -80,6 +80,15 @@ final class Playlists {
                 if (chest == null) {
                     Playback playback = active.get(box);
                     if (playback != null && !playback.resume) {
+                        ItemStack current = box.func_145856_a();
+                        if (!empty(current) && current.getItem() instanceof ItemRecord && playback.audience.tracks(current)) {
+                            long length = length((ItemRecord) current.getItem());
+                            if (length <= 0 || playback.elapsed < length + 20) {
+                                playback.audience.release(current);
+                                PlaylistPositions.elapsed(world, box, ++playback.elapsed);
+                                continue;
+                            }
+                        }
                         playback.syncPlayback(world, box, null);
                         active.remove(box);
                     }

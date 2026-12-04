@@ -7,6 +7,9 @@ import dev.eyecrasher.jukeboxplaylists.Playlists;
 import dev.eyecrasher.jukeboxplaylists.Platform;
 import dev.eyecrasher.jukeboxplaylists.LazoDiscsCompat;
 import dev.eyecrasher.jukeboxplaylists.UrlDiscCompat;
+import dev.eyecrasher.jukeboxplaylists.UrlSongPlayer;
+import java.util.Optional;
+import java.util.function.Consumer;
 import net.minecraft.world.item.JukeboxSongPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -22,6 +25,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -89,19 +93,22 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
     private boolean playlist$tickUrlDisc(JukeboxBlockEntity jukebox, Level level, ItemStack record) {
         int duration = UrlDiscCompat.durationTicks(record);
         BlockPos pos = jukebox.getBlockPos();
-        if (duration < 0 || !Playlists.hasPlaylist(level, pos)) return false;
+        if (duration < 0 || !Playlists.hasPlaylist(level, pos)
+                && (playlist$resync == null || !playlist$resync.tracks(record))) return false;
         if (playlist$hasCompletion(record)) return true;
 
         // URL disc listeners play the audio locally. Use the saved duration or a
         // bounded default instead of the mods' silent placeholder song.
         JukeboxSongPlayer player = jukebox.getSongPlayer();
         if (player.isPlaying() && player.getTicksSinceSongStarted() < duration) {
-            player.tick(level, jukebox.getBlockState());
-            if (player.isPlaying()) return true;
+            ((UrlSongPlayer) player).playlist$withDuration(duration, () -> player.tick(level, jukebox.getBlockState()));
+            return true;
         } else if (player.isPlaying()) {
             player.stop(level, jukebox.getBlockState());
         }
-        if (duration > 0) UrlDiscCompat.stop(level, pos, record);
+        if (duration > 0 || playlist$resync != null && playlist$resync.tracks(record)) {
+            UrlDiscCompat.stop(level, pos, record);
+        }
         playlist$markFinished(record, 0);
         return true;
     }
@@ -112,10 +119,13 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
         BlockPos pos = jukebox.getBlockPos();
         JukeboxSongPlayer player = jukebox.getSongPlayer();
         int urlDuration = custom ? -1 : UrlDiscCompat.durationTicks(record);
-        boolean playing = !custom && !record.isEmpty() && playlist$advanceDelay < 0
-                && player.isPlaying() && Playlists.hasPlaylist(level, pos);
+        boolean active = !custom && !record.isEmpty() && playlist$advanceDelay < 0
+                && player.isPlaying();
+        boolean playing = active && Playlists.hasPlaylist(level, pos);
+        boolean detached = active && !playing && playlist$resync != null && playlist$resync.release(record);
+        if (playing || detached) level.getChunkAt(pos).setUnsaved(true);
+        if (detached) return;
         int song = playing && urlDuration < 0 ? level.registryAccess().registryOrThrow(Registries.JUKEBOX_SONG).getId(player.getSong()) : -1;
-        if (playing) level.getChunkAt(pos).setUnsaved(true);
         if (song >= 0 || playing && urlDuration > 0 || playlist$resync != null) {
             if (playlist$resync == null) playlist$resync = new JukeboxResync();
             if (urlDuration > 0) {
@@ -146,6 +156,14 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
         playlist$finishedItem = record;
         playlist$finishedCount = record.getCount();
         if (pending != (delay >= 0)) ((BlockEntity) (Object) this).setChanged();
+    }
+
+    @Redirect(method = "loadAdditional", at = @At(value = "INVOKE",
+            target = "Ljava/util/Optional;ifPresent(Ljava/util/function/Consumer;)V"))
+    private <T> void playlist$restoreDuration(Optional<T> saved, Consumer<T> restore) {
+        JukeboxBlockEntity jukebox = (JukeboxBlockEntity) (Object) this;
+        int duration = UrlDiscCompat.durationTicks(playlist$current());
+        ((UrlSongPlayer) jukebox.getSongPlayer()).playlist$withDuration(duration, () -> saved.ifPresent(restore));
     }
 
     @Inject(method = "loadAdditional", at = @At("TAIL"))

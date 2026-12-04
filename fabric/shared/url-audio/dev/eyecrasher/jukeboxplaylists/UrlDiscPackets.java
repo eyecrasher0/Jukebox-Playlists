@@ -2,6 +2,7 @@ package dev.eyecrasher.jukeboxplaylists;
 
 import java.lang.reflect.Constructor;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import org.slf4j.Logger;
@@ -12,6 +13,7 @@ final class UrlDiscPackets {
     private static final Logger LOGGER = LoggerFactory.getLogger("jukebox-playlists");
     private static boolean noOwo;
     private static boolean noMusicBox;
+    private static VinUrlPackets vinUrlPackets;
 
     private UrlDiscPackets() {}
 
@@ -19,19 +21,18 @@ final class UrlDiscPackets {
         return (int) Math.min((seconds > 0 ? seconds : 5 * 60) * 20L, Integer.MAX_VALUE);
     }
 
-    static boolean vinUrl(ServerPlayer player, BlockPos pos, String url, int offset) {
-        return vinUrl(player, pos, url, offset, false);
-    }
-
     static boolean vinUrl(ServerPlayer player, BlockPos pos, String url, int offset, boolean loop) {
         if (noOwo) return false;
         boolean start = offset >= 0;
         try {
+            VinUrlPackets packets = vinUrlPackets();
             Object channel = Class.forName("com.vinurl.util.Constants").getField("NETWORK_CHANNEL").get(null);
             if (!canSend(channel, player)) return true;
             Object recipient = channel.getClass().getMethod("serverHandle", Player.class).invoke(channel, player);
-            Class<?> type = Class.forName("com.vinurl.net.ClientEvent$" + (start ? "PlaySoundRecord" : "StopSoundRecord"));
-            Object payload = vinUrlRecord(type, pos, url, start, loop);
+            Object payload = packets.start() == packets.stop()
+                    ? packets.start().getConstructor(BlockPos.class, String.class, boolean.class)
+                            .newInstance(pos, start ? url : "", start && loop)
+                    : vinUrlRecord(start ? packets.start() : packets.stop(), pos, url, start, loop);
             var send = recipient.getClass().getMethod("send", Record.class);
             JukeboxResync.markUrl(player, pos, PlaybackAudience.URL_SEEK_EVENT, offset);
             send.invoke(recipient, payload);
@@ -44,6 +45,35 @@ final class UrlDiscPackets {
             LOGGER.warn("Could not refresh VinURL audio for a listener", failure);
             return false;
         }
+    }
+
+    static void stopVinUrl(ServerLevel level, BlockPos pos, String url) {
+        for (ServerPlayer player : level.players()) vinUrl(player, pos, url, -1, false);
+    }
+
+    static boolean vinUrlAtCenter() {
+        if (noOwo) return true;
+        try {
+            VinUrlPackets packets = vinUrlPackets();
+            return packets.start() != packets.stop();
+        } catch (ClassNotFoundException | LinkageError unavailable) {
+            return true;
+        }
+    }
+
+    private record VinUrlPackets(Class<?> start, Class<?> stop) {}
+
+    private static VinUrlPackets vinUrlPackets() throws ClassNotFoundException {
+        if (vinUrlPackets == null) {
+            try {
+                vinUrlPackets = new VinUrlPackets(Class.forName("com.vinurl.net.ClientEvent$PlaySoundRecord"),
+                        Class.forName("com.vinurl.net.ClientEvent$StopSoundRecord"));
+            } catch (ClassNotFoundException legacy) {
+                Class<?> type = Class.forName("com.vinurl.util.Networking$PlaySoundRecord");
+                vinUrlPackets = new VinUrlPackets(type, type);
+            }
+        }
+        return vinUrlPackets;
     }
 
     private static boolean canSend(Object channel, ServerPlayer player) throws ReflectiveOperationException {

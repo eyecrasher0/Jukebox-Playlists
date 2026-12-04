@@ -40,7 +40,6 @@ public final class UrlDiscCompat {
     public static void syncListeners(JukeboxResync listeners, ServerLevel level, BlockPos pos,
             ItemStack record, long elapsed, boolean playing, boolean restored) {
         CompoundTag data = record.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
-        if (data == null) return;
         String url = data.getString("music_url");
         listeners.tick(level, pos, playing ? record : null, elapsed,
                 PlaybackAudience.HEARING_DISTANCE_SQUARED, false, restored,

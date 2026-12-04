@@ -99,7 +99,8 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
     private boolean playlist$tickUrlDisc(JukeboxBlockEntity jukebox, Level level, ItemStack record) {
         int duration = UrlDiscCompat.durationTicks(record);
         BlockPos pos = jukebox.getBlockPos();
-        if (duration < 0 || !Playlists.hasPlaylist(level, pos)) return false;
+        if (duration < 0 || !Playlists.hasPlaylist(level, pos)
+                && (playlist$resync == null || !playlist$resync.tracks(record))) return false;
         if (playlist$hasCompletion(record)) return true;
 
         // URL disc listeners play the audio locally. Use the saved duration or a
@@ -118,7 +119,9 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
             level.levelEvent(1011, pos, 0);
             jukebox.setChanged();
         }
-        if (duration > 0) UrlDiscCompat.stop(level, pos, record);
+        if (duration > 0 || playlist$resync != null && playlist$resync.tracks(record)) {
+            UrlDiscCompat.stop(level, pos, record);
+        }
         playlist$markFinished(record, 0);
         return true;
     }
@@ -128,10 +131,13 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
     private void playlist$syncPlayback(JukeboxBlockEntity jukebox, ServerLevel level, ItemStack record, boolean custom) {
         BlockPos pos = jukebox.getBlockPos();
         int urlDuration = custom ? -1 : UrlDiscCompat.durationTicks(record);
-        boolean playing = !custom && !record.isEmpty() && playlist$advanceDelay < 0
-                && isPlaying && Playlists.hasPlaylist(level, pos);
+        boolean active = !custom && !record.isEmpty() && playlist$advanceDelay < 0
+                && isPlaying;
+        boolean playing = active && Playlists.hasPlaylist(level, pos);
+        boolean detached = active && !playing && playlist$resync != null && playlist$resync.release(record);
+        if (playing || detached) level.getChunkAt(pos).setUnsaved(true);
+        if (detached) return;
         int song = playing && urlDuration < 0 ? Item.getId(record.getItem()) : -1;
-        if (playing) level.getChunkAt(pos).setUnsaved(true);
         if (song >= 0 || playing && urlDuration > 0 || playlist$resync != null) {
             if (playlist$resync == null) playlist$resync = new JukeboxResync();
             if (urlDuration > 0) {

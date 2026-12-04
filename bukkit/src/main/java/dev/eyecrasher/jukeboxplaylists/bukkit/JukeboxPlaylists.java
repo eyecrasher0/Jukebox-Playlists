@@ -680,11 +680,19 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
             Block block = box.getBlock();
             if (block.getY() + 1 >= block.getWorld().getMaxHeight()) return;
             Block chest = block.getRelative(BlockFace.UP);
-            boolean single = access.isSingleChest(chest);
-            if (!single) {
+            if (!access.isSingleChest(chest)) {
                 detach();
-                stopListeners(block);
-                if (!advancePending) return;
+                ItemStack current = reconcileRecord(chunk, box);
+                boolean nativeTiming = access.nativeTiming();
+                long duration = nativeTiming || current == null ? 0 : JukeboxAccess.duration(current);
+                boolean playing = current != null && !advancePending
+                        && (nativeTiming ? access.playing(box) : duration <= 0 || elapsed < duration);
+                if (!playing || !audience.release(previous)) {
+                    stopListeners(block);
+                } else if (!nativeTiming && ++elapsed % 20 == 0) {
+                    saveElapsed(chunk, block);
+                }
+                return;
             }
             if (!recordings.isEmpty()) {
                 BlockState chestState = access.state(chest);
@@ -692,7 +700,6 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
             }
             boolean reattached = !attached;
             ItemStack current = reconcileRecord(chunk, box);
-            if (!single) return;
             attached = true;
             if (current == null) {
                 stopListeners(block);

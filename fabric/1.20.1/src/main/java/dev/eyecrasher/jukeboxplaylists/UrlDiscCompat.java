@@ -42,15 +42,14 @@ public final class UrlDiscCompat {
             ItemStack record, long elapsed, boolean playing, boolean restored) {
         String kind = BuiltInRegistries.ITEM.getKey(record.getItem()).getNamespace();
         CompoundTag data = record.getTag();
-        if (data == null) return;
         boolean musicBox = kind.equals("musicbox");
         String key = musicBox ? "song_url" : "music_url";
         String url = data.getString(key);
-        int distance = musicBox ? Math.max(1, data.contains("song_radius") ? data.getInt("song_radius") : 64) : 64;
-        float pitch = musicBox && data.contains("song_pitch") ? data.getFloat("song_pitch") : 1.0f;
+        int distance = musicBox ? data.getInt("song_radius") : 64;
+        float pitch = musicBox ? data.getFloat("song_pitch") : 1.0f;
         boolean loop = !musicBox && data.getBoolean("loop");
         listeners.tick(level, pos, playing ? record : null, elapsed,
-                (double) distance * distance, !musicBox, restored,
+                Math.max(0, distance) * (double) distance, !musicBox, restored,
                 (player, offset) -> {
                     // The chunk may have stopped ticking before we could stop this listener's old stream.
                     sendForListener(player, pos, kind, url, distance, pitch, loop, -1);

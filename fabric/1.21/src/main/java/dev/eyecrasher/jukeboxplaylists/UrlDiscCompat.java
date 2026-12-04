@@ -1,7 +1,6 @@
 package dev.eyecrasher.jukeboxplaylists;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -11,13 +10,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /** Server timing and stop packets for the optional URL disc mods. */
 public final class UrlDiscCompat {
-    private static final Logger LOGGER = LoggerFactory.getLogger("jukebox-playlists");
-
     private UrlDiscCompat() {}
 
     /** Returns -1 for other items and 0 for an unrecorded URL disc. */
@@ -34,7 +29,7 @@ public final class UrlDiscCompat {
         };
     }
 
-    private record VinUrlAudio(String url, int seconds) {}
+    private record VinUrlAudio(String url, int seconds, boolean loop) {}
 
     private static VinUrlAudio vinUrlAudio(ItemStack stack) {
         CompoundTag customData = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
@@ -49,7 +44,7 @@ public final class UrlDiscCompat {
     }
 
     private static VinUrlAudio readAudio(CompoundTag data, String urlKey) {
-        return new VinUrlAudio(data.getString(urlKey), data.getInt("duration"));
+        return new VinUrlAudio(data.getString(urlKey), data.getInt("duration"), data.getBoolean("loop"));
     }
 
     private static <T> CompoundTag encode(TypedDataComponent<T> component) {
@@ -62,36 +57,18 @@ public final class UrlDiscCompat {
 
     public static void syncListeners(JukeboxResync listeners, ServerLevel level, BlockPos pos,
             ItemStack record, long elapsed, boolean playing, boolean restored) {
-        String url = vinUrlAudio(record).url();
-        listeners.tick(level, pos, playing ? record : null, elapsed,
-                PlaybackAudience.HEARING_DISTANCE_SQUARED, true, restored,
+        VinUrlAudio audio = vinUrlAudio(record);
+        listeners.tickVinUrl(level, pos, playing ? record : null, elapsed,
+                UrlDiscPackets.vinUrlAtCenter(), restored,
                 (player, offset) -> {
                     // The chunk may have stopped ticking before we could stop this listener's old stream.
-                    UrlDiscPackets.vinUrl(player, pos, url, -1);
-                    UrlDiscPackets.vinUrl(player, pos, url, offset);
+                    UrlDiscPackets.vinUrl(player, pos, audio.url(), -1, false);
+                    UrlDiscPackets.vinUrl(player, pos, audio.url(), offset, audio.loop());
                 },
-                player -> UrlDiscPackets.vinUrl(player, pos, url, -1));
+                player -> UrlDiscPackets.vinUrl(player, pos, audio.url(), -1, false));
     }
 
     public static void stop(Level level, BlockPos pos, ItemStack record) {
-        switch (BuiltInRegistries.ITEM.getKey(record.getItem()).getNamespace()) {
-            case "vinurl" -> VinUrl.stop(level, pos, record);
-        }
-    }
-
-    private static final class VinUrl {
-        private static boolean unavailable;
-
-        static void stop(Level level, BlockPos pos, ItemStack record) {
-            if (unavailable) return;
-            try {
-                Class.forName("com.vinurl.api.VinURLSound")
-                        .getMethod("stopAt", ServerLevel.class, ItemStack.class, BlockPos.class, boolean.class)
-                        .invoke(null, level, record, pos, true);
-            } catch (ReflectiveOperationException | LinkageError failure) {
-                unavailable = true;
-                LOGGER.warn("Could not stop VinURL jukebox audio", failure);
-            }
-        }
+        UrlDiscPackets.stopVinUrl((ServerLevel) level, pos, vinUrlAudio(record).url());
     }
 }

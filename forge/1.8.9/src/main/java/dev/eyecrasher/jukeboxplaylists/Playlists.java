@@ -157,7 +157,10 @@ final class Playlists {
                 resume = false;
                 setPending(box, null);
             }
-            syncPlayback(world, box, chest == null || pending ? null : current);
+            if (chest != null || pending || empty(current) || !(current.getItem() instanceof ItemRecord)
+                    || !audience.release(current)) {
+                syncPlayback(world, box, chest == null || pending ? null : current);
+            }
             if (empty(current)) {
                 setPending(box, null);
                 if (canAdvance) advance(world, box, chest, null);

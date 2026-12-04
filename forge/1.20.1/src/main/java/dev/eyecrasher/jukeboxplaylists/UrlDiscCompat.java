@@ -36,13 +36,12 @@ public final class UrlDiscCompat {
     public static void syncListeners(JukeboxResync listeners, ServerLevel level, BlockPos pos,
             ItemStack record, long elapsed, boolean playing, boolean restored) {
         CompoundTag data = record.getTag();
-        if (data == null) return;
         String key = "song_url";
         String url = data.getString(key);
-        int distance = Math.max(1, data.contains("song_radius") ? data.getInt("song_radius") : 64);
-        float pitch = data.contains("song_pitch") ? data.getFloat("song_pitch") : 1.0f;
+        int distance = data.getInt("song_radius");
+        float pitch = data.getFloat("song_pitch");
         listeners.tick(level, pos, playing ? record : null, elapsed,
-                (double) distance * distance, false, restored,
+                Math.max(0, distance) * (double) distance, false, restored,
                 (player, offset) -> {
                     // The chunk may have stopped ticking before we could stop this listener's old stream.
                     UrlDiscPackets.musicBox(player, pos, url, distance, pitch, -1);

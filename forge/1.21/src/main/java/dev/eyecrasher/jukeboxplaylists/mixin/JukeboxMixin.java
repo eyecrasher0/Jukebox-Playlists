@@ -89,10 +89,13 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
     private void playlist$syncPlayback(JukeboxBlockEntity jukebox, ServerLevel level, ItemStack record, boolean custom) {
         BlockPos pos = jukebox.getBlockPos();
         JukeboxSongPlayer player = jukebox.getSongPlayer();
-        boolean playing = !custom && !record.isEmpty() && playlist$advanceDelay < 0
-                && player.isPlaying() && Playlists.hasPlaylist(level, pos);
+        boolean active = !custom && !record.isEmpty() && playlist$advanceDelay < 0
+                && player.isPlaying();
+        boolean playing = active && Playlists.hasPlaylist(level, pos);
+        boolean detached = active && !playing && playlist$resync != null && playlist$resync.release(record);
+        if (playing || detached) level.getChunkAt(pos).setUnsaved(true);
+        if (detached) return;
         int song = playing ? level.registryAccess().registryOrThrow(Registries.JUKEBOX_SONG).getId(player.getSong()) : -1;
-        if (playing) level.getChunkAt(pos).setUnsaved(true);
         if (song >= 0 || playlist$resync != null) {
             if (playlist$resync == null) playlist$resync = new JukeboxResync();
             playlist$resync.tick(level, pos, song >= 0 ? record : null, player.getTicksSinceSongStarted(),

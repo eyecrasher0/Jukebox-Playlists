@@ -13,6 +13,10 @@ public final class JukeboxResync {
 
     private final PlaybackAudience<ServerPlayerEntity> audience = new PlaybackAudience<>();
 
+    public boolean release(Object record) {
+        return audience.release(record);
+    }
+
     public void tick(ServerWorld level, BlockPos pos, Object record, long elapsed, int song,
             int stopEvent, boolean restored) {
         Map<Integer, Double> cue = ((InitialCues) (Object) level).playlist$takeCue(record);
