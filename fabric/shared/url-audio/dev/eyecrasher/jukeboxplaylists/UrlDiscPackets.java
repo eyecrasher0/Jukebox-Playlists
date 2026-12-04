@@ -19,6 +19,7 @@ final class UrlDiscPackets {
         if (noOwo) return false;
         try {
             Object channel = Class.forName("com.vinurl.util.Constants").getField("NETWORK_CHANNEL").get(null);
+            if (!canSend(channel, player)) return true;
             Object recipient = channel.getClass().getMethod("serverHandle", Player.class).invoke(channel, player);
             Class<?> type = Class.forName("com.vinurl.net.ClientEvent$" + (start ? "PlaySoundRecord" : "StopSoundRecord"));
             Object payload = vinUrlRecord(type, pos, url, start);
@@ -31,6 +32,14 @@ final class UrlDiscPackets {
             noOwo = true;
             LOGGER.warn("Could not refresh VinURL audio for a listener", failure);
             return false;
+        }
+    }
+
+    private static boolean canSend(Object channel, ServerPlayer player) throws ReflectiveOperationException {
+        try {
+            return (Boolean) channel.getClass().getMethod("canSendToPlayer", ServerPlayer.class).invoke(channel, player);
+        } catch (NoSuchMethodException legacyChannel) {
+            return true;
         }
     }
 

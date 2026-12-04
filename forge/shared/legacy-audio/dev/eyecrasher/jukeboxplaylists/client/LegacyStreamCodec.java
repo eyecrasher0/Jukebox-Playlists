@@ -21,7 +21,7 @@ public final class LegacyStreamCodec extends CodecJOrbis {
 
     public static URL withOffset(URL resource) {
         int ticks = MARKERS.consume();
-        if (ticks == 0) return resource;
+        if (ticks == 0 || resource == null) return resource;
         try {
             if (!installed) {
                 SoundSystemConfig.setCodec("ogg", LegacyStreamCodec.class);

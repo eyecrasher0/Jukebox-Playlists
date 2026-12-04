@@ -3,6 +3,7 @@ package dev.eyecrasher.jukeboxplaylists.client;
 import dev.eyecrasher.jukeboxplaylists.PlaybackAudience;
 import dev.eyecrasher.jukeboxplaylists.PlaybackMarkers;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -15,14 +16,14 @@ import net.minecraft.core.BlockPos;
 public final class PlaybackSeek {
     private static final PlaybackMarkers MARKERS = new PlaybackMarkers();
     private static final Map<BlockPos, UrlSeek> URL_SEEKS = new LinkedHashMap<>();
-    private static Object connection;
+    private static WeakReference<Object> connection = new WeakReference<>(null);
 
     private PlaybackSeek() {}
 
     public static boolean begin(Object handler, BlockPos pos, int event, int data) {
-        if (handler != connection) {
+        if (handler != connection.get()) {
             URL_SEEKS.clear();
-            connection = handler;
+            connection = new WeakReference<>(handler);
         }
         if (event == PlaybackAudience.URL_SEEK_EVENT) {
             if (data <= 0) {
