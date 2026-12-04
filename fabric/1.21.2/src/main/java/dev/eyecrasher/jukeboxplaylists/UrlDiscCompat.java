@@ -74,6 +74,8 @@ public final class UrlDiscCompat {
         listeners.tick(level, pos, playing ? record : null, elapsed,
                 (double) distance * distance, restored,
                 (player, offset) -> {
+                    // The chunk may have stopped ticking before we could stop this listener's old stream.
+                    sendForListener(player, pos, kind, url, distance, pitch, false);
                     JukeboxResync.markUrl(player, pos, offset);
                     sendForListener(player, pos, kind, url, distance, pitch, true);
                 },
