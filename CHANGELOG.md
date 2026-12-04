@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.2
+
+- Added optional Music Box and VinURL disc playback on compatible Minecraft and loader versions. Playlists use the disc's saved duration, default to five minutes when it has none, and skip blank discs.
+
 ## 1.1.1
 
 - Added singleplayer and LAN support for Fabric, Forge and NeoForge. The host runs the playlist, and players can join without the mod.

@@ -25,13 +25,7 @@ public final class Playlists {
                 || !(level.getBlockState(position).getBlock() instanceof JukeboxBlock)) {
             return true;
         }
-        BlockState above = level.getBlockState(position.above());
-        if (!Platform.isPlaylistContainer(above)
-                || (above.getBlock() instanceof ChestBlock
-                    && above.getValue(ChestBlock.TYPE) != ChestType.SINGLE)) {
-            return true;
-        }
-        BlockEntity containerEntity = level.getBlockEntity(position.above());
+        BlockEntity containerEntity = playlistContainer(level, position);
         if (containerEntity instanceof ContainerLockAccessor
                 && !((ContainerLockAccessor) containerEntity).jukeboxPlaylists$getLock().unlocksWith(ItemStack.EMPTY)) {
             return false;
@@ -69,8 +63,23 @@ public final class Playlists {
         return true;
     }
 
+    public static boolean hasPlaylist(Level level, BlockPos position) {
+        return playlistContainer(level, position) instanceof Container;
+    }
+
+    private static BlockEntity playlistContainer(Level level, BlockPos position) {
+        BlockPos abovePosition = position.above();
+        BlockState above = level.getBlockState(abovePosition);
+        if (!Platform.isPlaylistContainer(above)
+                || (above.getBlock() instanceof ChestBlock
+                    && above.getValue(ChestBlock.TYPE) != ChestType.SINGLE)) {
+            return null;
+        }
+        return level.getBlockEntity(abovePosition);
+    }
+
     private static boolean tryPlay(PlaylistJukebox jukebox, ItemStack record, ItemStack previous) {
-        if (!LazoDiscsCompat.canAutoPlay(record)) return false;
+        if (UrlDiscCompat.durationTicks(record) == 0 || !LazoDiscsCompat.canAutoPlay(record)) return false;
         if (!record.is(ItemTags.MUSIC_DISCS) && !LazoDiscsCompat.isCustom(record)) return false;
         ItemStack installed = playStack(jukebox, record, false);
         if (ItemStack.matches(record, installed)) return true;

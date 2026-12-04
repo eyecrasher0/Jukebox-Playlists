@@ -4,6 +4,8 @@ import dev.eyecrasher.jukeboxplaylists.PlaylistJukebox;
 import dev.eyecrasher.jukeboxplaylists.Playlists;
 import dev.eyecrasher.jukeboxplaylists.Platform;
 import dev.eyecrasher.jukeboxplaylists.LazoDiscsCompat;
+import dev.eyecrasher.jukeboxplaylists.UrlDiscCompat;
+import net.minecraft.world.item.JukeboxSongPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Item;
@@ -58,7 +60,7 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
             if (playlist$advanceDelay == 0 && LazoDiscsCompat.playing(this)) {
                 playlist$markFinished(ItemStack.EMPTY, -1);
             }
-        } else {
+        } else if (!playlist$tickUrlDisc(jukebox, level, current)) {
             boolean wasPlaying = jukebox.getSongPlayer().isPlaying();
             JukeboxBlockEntity.tick(level, jukebox.getBlockPos(), jukebox.getBlockState(), jukebox);
             if (jukebox.getSongPlayer().isPlaying()) {
@@ -75,6 +77,27 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
                 && Playlists.advance(this, true) && playlist$advanceDelay == 0) {
             playlist$markFinished(ItemStack.EMPTY, -1);
         }
+    }
+
+    @Unique
+    private boolean playlist$tickUrlDisc(JukeboxBlockEntity jukebox, Level level, ItemStack record) {
+        int duration = UrlDiscCompat.durationTicks(record);
+        BlockPos pos = jukebox.getBlockPos();
+        if (duration < 0 || !Playlists.hasPlaylist(level, pos)) return false;
+        if (playlist$hasCompletion(record)) return true;
+
+        // URL disc listeners play the audio locally. Use the saved duration or a
+        // bounded default instead of the mods' silent placeholder song.
+        JukeboxSongPlayer player = jukebox.getSongPlayer();
+        if (player.isPlaying() && player.getTicksSinceSongStarted() < duration) {
+            player.tick(level, jukebox.getBlockState());
+            if (player.isPlaying()) return true;
+        } else if (player.isPlaying()) {
+            player.stop(level, jukebox.getBlockState());
+        }
+        if (duration > 0) UrlDiscCompat.stop(level, pos, record);
+        playlist$markFinished(record, 0);
+        return true;
     }
 
     @Override public void playlist$customFinished() {

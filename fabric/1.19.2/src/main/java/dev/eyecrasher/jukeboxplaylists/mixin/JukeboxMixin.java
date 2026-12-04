@@ -4,6 +4,8 @@ import dev.eyecrasher.jukeboxplaylists.PlaylistJukebox;
 import dev.eyecrasher.jukeboxplaylists.Playlists;
 import dev.eyecrasher.jukeboxplaylists.Platform;
 import dev.eyecrasher.jukeboxplaylists.LazoDiscsCompat;
+import dev.eyecrasher.jukeboxplaylists.UrlDiscCompat;
+import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Item;
@@ -28,6 +30,9 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
     @Unique private ItemStack playlist$finishedItem = ItemStack.EMPTY;
     @Unique private int playlist$finishedCount;
     @Shadow private boolean isPlaying;
+    @Shadow private long tickCount;
+    @Shadow private long recordStartedTick;
+    @Shadow private int ticksSinceLastEvent;
 
     @Override public int playlist$position() { return playlist$cursor; }
     @Override public void playlist$position(int position) { playlist$cursor = position; }
@@ -66,7 +71,7 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
             if (playlist$advanceDelay == 0 && LazoDiscsCompat.playing(this)) {
                 playlist$markFinished(ItemStack.EMPTY, -1);
             }
-        } else {
+        } else if (!playlist$tickUrlDisc(jukebox, level, current)) {
             boolean wasPlaying = isPlaying;
             JukeboxBlockEntity.playRecordTick(level, jukebox.getBlockPos(), jukebox.getBlockState(), jukebox);
             if (isPlaying) {
@@ -83,6 +88,34 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
                 && Playlists.advance(this, true) && playlist$advanceDelay == 0) {
             playlist$markFinished(ItemStack.EMPTY, -1);
         }
+    }
+
+    @Unique
+    private boolean playlist$tickUrlDisc(JukeboxBlockEntity jukebox, Level level, ItemStack record) {
+        int duration = UrlDiscCompat.durationTicks(record);
+        BlockPos pos = jukebox.getBlockPos();
+        if (duration < 0 || !Playlists.hasPlaylist(level, pos)) return false;
+        if (playlist$hasCompletion(record)) return true;
+
+        // URL disc listeners play the audio locally. Use the saved duration or a
+        // bounded default instead of the mods' silent placeholder song.
+        if (isPlaying && tickCount - recordStartedTick < duration) {
+            tickCount++;
+            if (++ticksSinceLastEvent >= 20) {
+                ticksSinceLastEvent = 0;
+                level.gameEvent(GameEvent.JUKEBOX_PLAY, pos, GameEvent.Context.of(jukebox.getBlockState()));
+            }
+            return true;
+        }
+        if (isPlaying) {
+            isPlaying = false;
+            level.gameEvent(GameEvent.JUKEBOX_STOP_PLAY, pos, GameEvent.Context.of(jukebox.getBlockState()));
+            level.levelEvent(1011, pos, 0);
+            jukebox.setChanged();
+        }
+        if (duration > 0) UrlDiscCompat.stop(level, pos, record);
+        playlist$markFinished(record, 0);
+        return true;
     }
 
     @Override public void playlist$customFinished() {
