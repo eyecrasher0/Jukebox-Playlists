@@ -13,9 +13,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class PlaylistStreamMixin {
     @Inject(method = "getStream", at = @At("RETURN"), cancellable = true)
     private void jukeboxPlaylists$seek(CallbackInfoReturnable<CompletableFuture<AudioStream>> callback) {
+        float pitch = PlaybackSeek.pitch();
         int ticks = PlaybackSeek.consume();
         if (ticks > 0) {
-            callback.setReturnValue(callback.getReturnValue().thenApplyAsync(stream -> PlaybackSeek.seek(stream, ticks)));
+            callback.setReturnValue(callback.getReturnValue().thenApplyAsync(stream -> PlaybackSeek.seekAtPitch(stream, ticks, pitch)));
         }
     }
 }

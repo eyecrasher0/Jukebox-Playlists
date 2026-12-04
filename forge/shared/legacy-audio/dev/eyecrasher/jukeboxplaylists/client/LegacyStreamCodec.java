@@ -19,7 +19,12 @@ public final class LegacyStreamCodec extends CodecJOrbis {
     private static boolean installed;
     private long bytesToSkip;
 
+    public static void capturePitch(float pitch) {
+        MARKERS.capturePitch(pitch);
+    }
+
     public static URL withOffset(URL resource) {
+        double pitch = MARKERS.pitch();
         int ticks = MARKERS.consume();
         if (ticks == 0 || resource == null) return resource;
         try {
@@ -28,7 +33,7 @@ public final class LegacyStreamCodec extends CodecJOrbis {
                 installed = true;
             }
             return new URL(resource.getProtocol(), resource.getHost(), resource.getPort(),
-                    resource.getFile() + "#" + OFFSET + ticks, new URLStreamHandler() {
+                    resource.getFile() + "#" + OFFSET + (ticks * pitch), new URLStreamHandler() {
                         @Override protected URLConnection openConnection(URL ignored) throws IOException {
                             return resource.openConnection();
                         }
@@ -43,16 +48,16 @@ public final class LegacyStreamCodec extends CodecJOrbis {
         if (!super.initialize(resource)) return false;
         String marker = resource.getRef();
         if (marker != null && marker.startsWith(OFFSET)) {
-            int ticks = Integer.parseInt(marker.substring(OFFSET.length()));
+            double ticks = Double.parseDouble(marker.substring(OFFSET.length()));
             computeOffset(ticks);
         }
         return true;
     }
 
-    private void computeOffset(int ticks) {
+    private void computeOffset(double ticks) {
         AudioFormat format = getAudioFormat();
         if (format.getFrameSize() > 0 && format.getFrameRate() > 0) {
-            bytesToSkip = (long) (format.getFrameRate() * (double) ticks / 20) * format.getFrameSize();
+            bytesToSkip = (long) (format.getFrameRate() * ticks / 20) * format.getFrameSize();
         }
     }
 

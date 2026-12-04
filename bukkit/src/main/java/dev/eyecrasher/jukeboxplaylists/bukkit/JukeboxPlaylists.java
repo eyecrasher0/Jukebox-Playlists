@@ -673,7 +673,7 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
             boolean recording = access.isRecording(previous);
             advancePending = positions.restorePending(chunk, block, recording && previousStack == null ? null : previous);
             resume = loaded && previous != null && !recording && !advancePending;
-            if (resume && !access.nativeTiming()) elapsed = Math.max(0, positions.elapsed(chunk, block));
+            if (resume && !access.nativeTiming()) elapsed = positions.elapsed(chunk, block, previous);
         }
 
         void tick(Chunk chunk, Jukebox box) {
@@ -713,14 +713,14 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
                     if (++elapsed >= 20) advance(chunk, box, chest, current);
                 }
             } else if (access.nativeTiming()) {
-                if (box.isPlaying()) {
+                if (access.playing(box)) {
                     access.savePlayhead(block);
                     tickPlayback(box, current, access.elapsed(box));
                     setPending(chunk, block, null);
                 } else if (reattached && !advancePending && position != -1) {
                     resume = false;
                     access.start(box);
-                    if (box.isPlaying()) captureCue(block, current);
+                    if (access.playing(box)) captureCue(block, current);
                 } else {
                     stopListeners(block);
                     advance(chunk, box, chest, current);
@@ -747,7 +747,7 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
 
         private void saveElapsed(Chunk chunk, Block block) {
             if (previous != null && !access.isRecording(previous)) {
-                positions.elapsed(chunk, block, (int) Math.min(elapsed, Integer.MAX_VALUE));
+                positions.elapsed(chunk, block, previous, (int) Math.min(elapsed, Integer.MAX_VALUE));
             }
         }
 
@@ -795,7 +795,7 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
                 resume = false;
                 Block block = box.getBlock();
                 setPending(chunk, block, null);
-                if (!access.nativeTiming()) positions.elapsed(chunk, block, 0);
+                if (!access.nativeTiming()) positions.clearElapsed(chunk, block);
                 if (position == REPEATING) setPosition(chunk, block, -1);
             }
             return current;
@@ -908,7 +908,7 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
             ItemStack current = access.record(installed);
             reset(current, access.recordIdentity(installed, current));
             if (!record.equals(current)) return;
-            if (!access.nativeTiming()) positions.elapsed(box.getBlock().getChunk(), box.getBlock(), 0);
+            if (!access.nativeTiming()) positions.clearElapsed(box.getBlock().getChunk(), box.getBlock());
             resume = false;
             recordingPlayer = approver;
             if (lazo != null) {
@@ -916,8 +916,8 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
                 if (custom) rememberEntry(lazo.activeEntry(box.getBlock(), record));
             }
             if (!custom) {
-                if (access.nativeTiming() && !installed.isPlaying()) access.start(installed);
-                if (!access.nativeTiming() || installed.isPlaying()) captureCue(box.getBlock(), current);
+                if (access.nativeTiming() && !access.playing(installed)) access.start(installed);
+                if (!access.nativeTiming() || access.playing(installed)) captureCue(box.getBlock(), current);
             }
         }
     }

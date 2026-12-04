@@ -19,11 +19,11 @@ abstract class PlaylistUrlSoundMixin {
         if (!(sound instanceof PlaybackSeek.UrlSound)) return future.thenAccept(output);
         PlaybackSeek.UrlSeek seek = ((PlaybackSeek.UrlSound) sound).playlist$urlSeek();
         if (seek == null) return future.thenAccept(output);
-        float pitch = sound.getPitch();
+        float pitch = seek.pitch();
         return future.thenApplyAsync(value -> {
             if (!(value instanceof AudioStream)) return value;
             int tick = PlaybackSeek.takeUrl(seek);
-            return tick > 0 ? PlaybackSeek.seek((AudioStream) value, Math.max(1, (int) (tick * pitch))) : value;
+            return tick > 0 ? PlaybackSeek.seekAtPitch((AudioStream) value, tick, pitch) : value;
         }).thenAccept(output);
     }
 }

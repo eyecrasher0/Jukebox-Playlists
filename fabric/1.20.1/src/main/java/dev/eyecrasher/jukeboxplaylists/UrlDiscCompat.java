@@ -17,8 +17,6 @@ import org.slf4j.LoggerFactory;
 /** Server timing and stop packets for the optional URL disc mods. */
 public final class UrlDiscCompat {
     private static final Logger LOGGER = LoggerFactory.getLogger("jukebox-playlists");
-    private static final int DEFAULT_DURATION_SECONDS = 5 * 60;
-    private static final int MAX_DURATION_SECONDS = 60 * 60;
 
     private UrlDiscCompat() {}
 
@@ -37,7 +35,7 @@ public final class UrlDiscCompat {
     private static int ticks(CompoundTag data, String urlKey, String durationKey) {
         if (data == null || data.getString(urlKey).isBlank()) return 0;
         int seconds = data.getInt(durationKey);
-        return (seconds > 0 ? Math.min(seconds, MAX_DURATION_SECONDS) : DEFAULT_DURATION_SECONDS) * 20;
+        return UrlDiscPackets.durationTicks(seconds);
     }
 
     public static void syncListeners(JukeboxResync listeners, ServerLevel level, BlockPos pos,
@@ -50,23 +48,24 @@ public final class UrlDiscCompat {
         String url = data.getString(key);
         int distance = musicBox ? Math.max(1, data.contains("song_radius") ? data.getInt("song_radius") : 64) : 64;
         float pitch = musicBox && data.contains("song_pitch") ? data.getFloat("song_pitch") : 1.0f;
+        boolean loop = !musicBox && data.getBoolean("loop");
         listeners.tick(level, pos, playing ? record : null, elapsed,
-                (double) distance * distance, restored,
+                (double) distance * distance, !musicBox, restored,
                 (player, offset) -> {
                     // The chunk may have stopped ticking before we could stop this listener's old stream.
-                    sendForListener(player, pos, kind, url, distance, pitch, -1);
-                    sendForListener(player, pos, kind, url, distance, pitch, offset);
+                    sendForListener(player, pos, kind, url, distance, pitch, loop, -1);
+                    sendForListener(player, pos, kind, url, distance, pitch, loop, offset);
                 },
-                player -> sendForListener(player, pos, kind, url, distance, pitch, -1));
+                player -> sendForListener(player, pos, kind, url, distance, pitch, loop, -1));
     }
 
     private static void sendForListener(ServerPlayer player, BlockPos pos, String kind,
-            String url, int distance, float pitch, int offset) {
+            String url, int distance, float pitch, boolean loop, int offset) {
         if (kind.equals("musicbox")) {
             UrlDiscPackets.musicBox(player, pos, url, distance, pitch, offset);
             return;
         }
-        if (UrlDiscPackets.vinUrl(player, pos, url, offset)) return;
+        if (UrlDiscPackets.vinUrl(player, pos, url, offset, loop)) return;
         VinUrl.send(player, pos, url, offset);
     }
 

@@ -1,24 +1,25 @@
 package dev.eyecrasher.jukeboxplaylists;
 
 import java.util.Map;
-import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 
 public final class JukeboxResync {
     public interface InitialCues {
-        Map<UUID, Double> playlist$takeCue(Object record);
+        Map<Integer, Vec3> playlist$takeCue(Object record);
     }
 
     private final PlaybackAudience<ServerPlayer> audience = new PlaybackAudience<>();
 
     public void tick(ServerLevel level, BlockPos pos, Object record, long elapsed, int song,
             int stopEvent, boolean restored) {
-        tick(level, pos, record, elapsed, PlaybackAudience.HEARING_DISTANCE_SQUARED, restored,
+        tick(level, pos, record, elapsed, PlaybackAudience.HEARING_DISTANCE_SQUARED, false, restored,
                 (player, offset) -> {
                     send(player, pos, PlaybackAudience.SEEK_EVENT, offset);
                     send(player, pos, PlaybackAudience.PLAY_EVENT, song);
@@ -27,12 +28,22 @@ public final class JukeboxResync {
     }
 
     public void tick(ServerLevel level, BlockPos pos, Object record, long elapsed,
-            double rangeSquared, boolean restored, BiConsumer<ServerPlayer, Integer> start,
+            double rangeSquared, boolean centered, boolean restored, BiConsumer<ServerPlayer, Integer> start,
             Consumer<ServerPlayer> stop) {
-        Map<UUID, Double> cue = ((InitialCues) (Object) level).playlist$takeCue(record);
-        audience.update(record, elapsed, restored || cue == null ? null
-                        : player -> cue.getOrDefault(player.getUUID(), Double.POSITIVE_INFINITY) < rangeSquared,
-                level::players, player -> player.distanceToSqr(pos.getX(), pos.getY(), pos.getZ()) < rangeSquared,
+        Map<Integer, Vec3> cue = ((InitialCues) (Object) level).playlist$takeCue(record);
+        double center = centered ? 0.5 : 0.0;
+        double x = pos.getX() + center;
+        double y = pos.getY() + center;
+        double z = pos.getZ() + center;
+        Predicate<Vec3> inRange = position -> {
+            double distance = position.distanceToSqr(x, y, z);
+            return centered ? distance <= rangeSquared : distance < rangeSquared;
+        };
+        audience.update(level.getGameTime(), record, elapsed, restored || cue == null ? null : player -> {
+                    Vec3 position = cue.get(player.getId());
+                    return position != null && inRange.test(position);
+                },
+                level::players, player -> inRange.test(player.position()),
                 start, player -> {
                     if (level.players().contains(player)) stop.accept(player);
                 });

@@ -6,7 +6,6 @@ import dev.eyecrasher.jukeboxplaylists.PlaylistJukebox;
 import dev.eyecrasher.jukeboxplaylists.Playlists;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 import java.util.WeakHashMap;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.ServerPlayerEntity;
@@ -22,7 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ServerWorld.class)
 abstract class PlaylistLevelCueMixin implements JukeboxResync.InitialCues {
-    @Unique private final Map<Object, Map<UUID, Double>> jukeboxPlaylists$cues = new WeakHashMap<>();
+    @Unique private final Map<Object, Map<Integer, Double>> jukeboxPlaylists$cues = new WeakHashMap<>();
 
     @Inject(method = "levelEvent", at = @At("RETURN"))
     private void jukeboxPlaylists$recordCue(PlayerEntity excluded, int event, BlockPos pos, int data, CallbackInfo ci) {
@@ -32,17 +31,17 @@ abstract class PlaylistLevelCueMixin implements JukeboxResync.InitialCues {
         if (!(blockEntity instanceof PlaylistJukebox) || !Playlists.hasPlaylist(level, pos)) return;
         ItemStack record = ((PlaylistJukebox) blockEntity).playlist$current();
         if (record.isEmpty()) return;
-        Map<UUID, Double> recipients = new HashMap<>();
+        Map<Integer, Double> recipients = new HashMap<>();
         for (ServerPlayerEntity player : level.players()) {
             if (player != excluded) {
-                recipients.put(player.getUUID(), player.distanceToSqr(pos.getX(), pos.getY(), pos.getZ()));
+                recipients.put(player.getId(), player.distanceToSqr(pos.getX(), pos.getY(), pos.getZ()));
             }
         }
         jukeboxPlaylists$cues.put(record, recipients);
     }
 
     @Override
-    public Map<UUID, Double> playlist$takeCue(Object record) {
+    public Map<Integer, Double> playlist$takeCue(Object record) {
         return jukeboxPlaylists$cues.remove(record);
     }
 }

@@ -21,6 +21,14 @@ public final class PlaybackSeek {
         return MARKERS.seeking();
     }
 
+    public static void capturePitch(float pitch) {
+        MARKERS.capturePitch(pitch);
+    }
+
+    public static float pitch() {
+        return MARKERS.pitch();
+    }
+
     public static int consume() {
         return MARKERS.consume();
     }
@@ -30,11 +38,19 @@ public final class PlaybackSeek {
     }
 
     public static IAudioStream seek(IAudioStream stream, int ticks) {
+        return skipFrames(stream, ticks, 1.0f);
+    }
+
+    public static IAudioStream seekAtPitch(IAudioStream stream, int ticks, float pitch) {
+        return pitch == 1.0f ? seek(stream, ticks) : skipFrames(stream, ticks, pitch);
+    }
+
+    private static IAudioStream skipFrames(IAudioStream stream, int ticks, float pitch) {
         AudioFormat format = stream.getFormat();
         int frameSize = format.getFrameSize();
         double frameRate = format.getFrameRate();
         if (frameSize <= 0 || frameRate <= 0) return stream;
-        long remaining = (long) (frameRate * ticks / 20) * frameSize;
+        long remaining = (long) (frameRate * ticks * pitch / 20) * frameSize;
         int block = Math.max(1, 65536 / frameSize) * frameSize;
         try {
             while (remaining > 0) {

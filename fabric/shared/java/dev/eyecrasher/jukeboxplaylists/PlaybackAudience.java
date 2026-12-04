@@ -20,6 +20,7 @@ public final class PlaybackAudience<P> {
     private Set<P> nearby = newListeners();
     private Object record;
     private long elapsed = -1;
+    private long lastGameTick = Long.MIN_VALUE;
 
     private static <P> Set<P> newListeners() {
         return Collections.newSetFromMap(new IdentityHashMap<>());
@@ -35,6 +36,18 @@ public final class PlaybackAudience<P> {
 
     public void update(Object current, long tick, Predicate<P> initialCue, Supplier<? extends Iterable<P>> players,
             Predicate<P> inRange, BiConsumer<P, Integer> start, Consumer<P> stop) {
+        update(current, tick, initialCue, players, inRange, start, stop, false);
+    }
+
+    public void update(long gameTick, Object current, long tick, Predicate<P> initialCue,
+            Supplier<? extends Iterable<P>> players, Predicate<P> inRange, BiConsumer<P, Integer> start, Consumer<P> stop) {
+        boolean missedTick = lastGameTick != Long.MIN_VALUE && gameTick - lastGameTick > 1;
+        lastGameTick = gameTick;
+        update(current, tick, initialCue, players, inRange, start, stop, missedTick);
+    }
+
+    private void update(Object current, long tick, Predicate<P> initialCue, Supplier<? extends Iterable<P>> players,
+            Predicate<P> inRange, BiConsumer<P, Integer> start, Consumer<P> stop, boolean missedTick) {
         if (current == null) {
             listeners.forEach(stop);
             listeners.clear();
@@ -42,7 +55,7 @@ public final class PlaybackAudience<P> {
             elapsed = -1;
             return;
         }
-        boolean changed = record != current || tick < elapsed || initialCue != null;
+        boolean changed = record != current || tick < elapsed || initialCue != null || missedTick;
         int offset = (int) Math.min(Math.max(tick, 0), Integer.MAX_VALUE);
         for (P player : players.get()) {
             boolean cued = initialCue != null && initialCue.test(player);

@@ -11,6 +11,7 @@ import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 import javax.sound.sampled.AudioFormat;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.AudioStream;
 import net.minecraft.core.BlockPos;
 
@@ -105,6 +106,7 @@ public final class PlaybackSeek {
         private final int ticks;
         private final long expires;
         private boolean accepted;
+        private float pitch = 1.0f;
 
         private UrlSeek(BlockPos position, int event, int ticks, long expires) {
             this.position = position;
@@ -112,10 +114,24 @@ public final class PlaybackSeek {
             this.ticks = ticks;
             this.expires = expires;
         }
+
+        public float pitch() { return pitch; }
     }
 
     public static boolean seeking() {
         return MARKERS.seeking();
+    }
+
+    public static void capturePitch(SoundInstance sound, float pitch) {
+        MARKERS.capturePitch(pitch);
+        if (sound instanceof UrlSound) {
+            UrlSeek seek = ((UrlSound) sound).playlist$urlSeek();
+            if (seek != null) seek.pitch = pitch;
+        }
+    }
+
+    public static float pitch() {
+        return MARKERS.pitch();
     }
 
     public static int consume() {
@@ -127,11 +143,19 @@ public final class PlaybackSeek {
     }
 
     public static AudioStream seek(AudioStream stream, int ticks) {
+        return skipFrames(stream, ticks, 1.0f);
+    }
+
+    public static AudioStream seekAtPitch(AudioStream stream, int ticks, float pitch) {
+        return pitch == 1.0f ? seek(stream, ticks) : skipFrames(stream, ticks, pitch);
+    }
+
+    private static AudioStream skipFrames(AudioStream stream, int ticks, float pitch) {
         AudioFormat format = stream.getFormat();
         int frameSize = format.getFrameSize();
         double frameRate = format.getFrameRate();
         if (frameSize <= 0 || frameRate <= 0) return stream;
-        long remaining = (long) (frameRate * ticks / 20) * frameSize;
+        long remaining = (long) (frameRate * ticks * pitch / 20) * frameSize;
         int block = Math.max(1, 65536 / frameSize) * frameSize;
         try {
             while (remaining > 0) {

@@ -25,10 +25,18 @@ public final class LegacySoundHook implements IClassTransformer {
                     String signature, String[] exceptions) {
                 MethodVisitor next = super.visitMethod(access, name, desc, signature, exceptions);
                 if (renderer) return eventHook(next, name, desc);
-                if (!name.equals("getURLForSoundResource") && !name.equals("func_148612_a")) return next;
+                boolean url = name.equals("getURLForSoundResource") || name.equals("func_148612_a");
+                boolean pitch = name.equals("getNormalizedPitch") || name.equals("func_148606_a")
+                        || name.equals("getClampedPitch") || name.equals("func_188772_d");
+                if (!url && !pitch) return next;
                 return new MethodVisitor(Opcodes.ASM5, next) {
                     @Override public void visitInsn(int opcode) {
-                        if (opcode == Opcodes.ARETURN) visitMethodInsn(Opcodes.INVOKESTATIC, CODEC, "withOffset", URL, false);
+                        if (url && opcode == Opcodes.ARETURN) {
+                            visitMethodInsn(Opcodes.INVOKESTATIC, CODEC, "withOffset", URL, false);
+                        } else if (pitch && opcode == Opcodes.FRETURN) {
+                            super.visitInsn(Opcodes.DUP);
+                            visitMethodInsn(Opcodes.INVOKESTATIC, CODEC, "capturePitch", "(F)V", false);
+                        }
                         super.visitInsn(opcode);
                     }
                 };

@@ -201,7 +201,7 @@ final class Playlists {
             Set<EntityPlayer> cued = !resume && record == cuedRecord ? initiallyCued : null;
             cuedRecord = null;
             initiallyCued = null;
-            audience.update(sound == 0 ? null : record, elapsed, cued == null ? null : cued::contains,
+            audience.update(world.getTotalWorldTime(), sound == 0 ? null : record, elapsed, cued == null ? null : cued::contains,
                     () -> world.playerEntities,
                     player -> player instanceof EntityPlayerMP && player.getDistanceSq(pos.getX(), pos.getY(), pos.getZ())
                             < PlaybackAudience.HEARING_DISTANCE_SQUARED,

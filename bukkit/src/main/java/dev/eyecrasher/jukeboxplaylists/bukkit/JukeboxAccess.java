@@ -39,7 +39,7 @@ final class JukeboxAccess {
     private final Object tagContainer;
     private final Method bundleItems;
     private final Method songFromStack;
-    private final Effect stopEffect = recordStopEffect(startPlaying != null);
+    private final Effect stopEffect;
     private final Method copyForSong;
     private final Method worldHandle;
     private final Method paperConfig;
@@ -125,7 +125,9 @@ final class JukeboxAccess {
                     .getMethod("getMinecraftRegistry").getReturnType();
             registryAccess = getter(worldHandle.getReturnType(), registries, "World.registryAccess");
         }
-        nativePlayback = startPlaying == null ? null : new NativePlayback(nativeJukebox, songs);
+        Field[] clock = songs == null ? clockFields(nativeJukebox) : null;
+        nativePlayback = songs == null && clock == null ? null : new NativePlayback(nativeJukebox, songs, clock);
+        stopEffect = recordStopEffect(nativeTiming());
         if (blockData == null) {
             chestData = null;
             chestType = chestFacing = null;
@@ -192,7 +194,11 @@ final class JukeboxAccess {
         }
     }
 
-    boolean nativeTiming() { return startPlaying != null; }
+    boolean nativeTiming() { return nativePlayback != null; }
+
+    boolean playing(Jukebox box) {
+        return nativePlayback.earlyPlaying == null ? box.isPlaying() : nativePlayback.isPlaying(jukeboxIdentity(box));
+    }
 
     boolean observesHopperMoves(World world) {
         if (paperConfig == null) return true;
@@ -315,7 +321,12 @@ final class JukeboxAccess {
     }
 
     void start(Jukebox box) {
-        ServerTasks.call(startPlaying, box);
+        if (startPlaying != null) {
+            ServerTasks.call(startPlaying, box);
+        } else {
+            ServerTasks.call(nativePlayback.earlyStart, jukeboxIdentity(box));
+            box.getWorld().playEffect(box.getLocation(), Effect.RECORD_PLAY, record(box).getType());
+        }
     }
 
     boolean insert(Jukebox box, ItemStack disc, boolean silent) {
@@ -343,7 +354,12 @@ final class JukeboxAccess {
         if (setRecord != null) ServerTasks.call(setRecord, snapshot, disc);
         else ServerTasks.call(nativeSet, recordPlayer(snapshot), ServerTasks.call(toNative, null, disc));
         if (!disc.equals(record(snapshot))) return false;
-        return silent ? updateSilently(snapshot) : snapshot.update(false, true);
+        if (silent) return updateSilently(snapshot);
+        if (!snapshot.update(false, true)) return false;
+        if (nativePlayback != null && nativePlayback.earlyStart != null) {
+            ServerTasks.call(nativePlayback.earlyStart, jukeboxIdentity(box));
+        }
+        return true;
     }
 
     private Object recordPlayer(Jukebox box) {
@@ -426,6 +442,28 @@ final class JukeboxAccess {
                 .findFirst().orElseThrow(() -> new NoSuchMethodException(description));
     }
 
+    private static Field[] clockFields(Class<?> jukebox) {
+        if (jukebox == null) return null;
+        String[][] layouts = jukebox.getSimpleName().equals("TileEntityJukeBox")
+                ? new String[][]{{"f", "g"}, {"e", "f"}, {"c", "d"}}
+                : new String[][]{{"tickCount", "recordStartedTick"}};
+        for (String[] names : layouts) {
+            try {
+                Field counter = jukebox.getDeclaredField(names[0]);
+                Field start = jukebox.getDeclaredField(names[1]);
+                if (counter.getType() == long.class && start.getType() == long.class
+                        && !Modifier.isStatic(counter.getModifiers()) && !Modifier.isStatic(start.getModifiers())) {
+                    counter.setAccessible(true);
+                    start.setAccessible(true);
+                    return new Field[]{counter, start};
+                }
+            } catch (NoSuchFieldException absent) {
+                continue;
+            }
+        }
+        return null;
+    }
+
     private final class NativePlayback {
         private final Method songPlayer;
         private final Method song;
@@ -435,21 +473,29 @@ final class JukeboxAccess {
         private final Method registryId;
         private final Field tickCount;
         private final Field recordStartedTick;
+        private final Field earlyPlaying;
+        private final Method earlyStart;
         private final Method loadedChunk;
         private final Method markUnsaved;
 
-        NativePlayback(Class<?> jukebox, Class<?> songs) throws ReflectiveOperationException {
+        NativePlayback(Class<?> jukebox, Class<?> songs, Field[] clock) throws ReflectiveOperationException {
             if (songs == null) {
                 songPlayer = song = songElapsed = songRegistry = registryId = null;
                 songRegistryKey = null;
-                boolean obfuscated = jukebox.getSimpleName().equals("TileEntityJukeBox");
-                boolean startInG = obfuscated && jukebox.getDeclaredField("g").getType() == long.class;
-                tickCount = jukebox.getDeclaredField(obfuscated ? (startInG ? "f" : "e") : "tickCount");
-                recordStartedTick = jukebox.getDeclaredField(obfuscated ? (startInG ? "g" : "f") : "recordStartedTick");
-                tickCount.setAccessible(true);
-                recordStartedTick.setAccessible(true);
+                tickCount = clock[0];
+                recordStartedTick = clock[1];
+                if (startPlaying == null) {
+                    boolean obfuscated = jukebox.getSimpleName().equals("TileEntityJukeBox");
+                    earlyPlaying = jukebox.getDeclaredField(obfuscated ? "e" : "isPlaying");
+                    earlyPlaying.setAccessible(true);
+                    earlyStart = jukebox.getMethod(obfuscated ? "d" : "startPlaying");
+                } else {
+                    earlyPlaying = null;
+                    earlyStart = null;
+                }
             } else {
-                tickCount = recordStartedTick = null;
+                tickCount = recordStartedTick = earlyPlaying = null;
+                earlyStart = null;
                 Class<?> player = Class.forName("net.minecraft.world.item.JukeboxSongPlayer");
                 songPlayer = getter(jukebox, player, "JukeboxBlockEntity.getSongPlayer");
                 song = getter(player, songs, "JukeboxSongPlayer.getSong");
@@ -494,6 +540,14 @@ final class JukeboxAccess {
                 return tickCount.getLong(jukebox) - recordStartedTick.getLong(jukebox);
             } catch (IllegalAccessException failure) {
                 throw new IllegalStateException("Cannot read the native jukebox clock", failure);
+            }
+        }
+
+        boolean isPlaying(Object jukebox) {
+            try {
+                return earlyPlaying.getBoolean(jukebox);
+            } catch (IllegalAccessException failure) {
+                throw new IllegalStateException("Cannot read the native jukebox playing state", failure);
             }
         }
 

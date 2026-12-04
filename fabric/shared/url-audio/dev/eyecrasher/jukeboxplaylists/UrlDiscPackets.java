@@ -15,7 +15,15 @@ final class UrlDiscPackets {
 
     private UrlDiscPackets() {}
 
+    static int durationTicks(int seconds) {
+        return (int) Math.min((seconds > 0 ? seconds : 5 * 60) * 20L, Integer.MAX_VALUE);
+    }
+
     static boolean vinUrl(ServerPlayer player, BlockPos pos, String url, int offset) {
+        return vinUrl(player, pos, url, offset, false);
+    }
+
+    static boolean vinUrl(ServerPlayer player, BlockPos pos, String url, int offset, boolean loop) {
         if (noOwo) return false;
         boolean start = offset >= 0;
         try {
@@ -23,7 +31,7 @@ final class UrlDiscPackets {
             if (!canSend(channel, player)) return true;
             Object recipient = channel.getClass().getMethod("serverHandle", Player.class).invoke(channel, player);
             Class<?> type = Class.forName("com.vinurl.net.ClientEvent$" + (start ? "PlaySoundRecord" : "StopSoundRecord"));
-            Object payload = vinUrlRecord(type, pos, url, start);
+            Object payload = vinUrlRecord(type, pos, url, start, loop);
             var send = recipient.getClass().getMethod("send", Record.class);
             JukeboxResync.markUrl(player, pos, PlaybackAudience.URL_SEEK_EVENT, offset);
             send.invoke(recipient, payload);
@@ -46,7 +54,7 @@ final class UrlDiscPackets {
         }
     }
 
-    private static Object vinUrlRecord(Class<?> type, BlockPos pos, String url, boolean start)
+    private static Object vinUrlRecord(Class<?> type, BlockPos pos, String url, boolean start, boolean loop)
             throws ReflectiveOperationException {
         try {
             Constructor<?> tagged = start ? type.getConstructor(BlockPos.class, int.class, String.class)
@@ -54,7 +62,8 @@ final class UrlDiscPackets {
             return start ? tagged.newInstance(pos, -1, url) : tagged.newInstance(pos, -1, url, true);
         } catch (NoSuchMethodException oldVersion) {
             try {
-                return type.getConstructor(BlockPos.class, String.class, boolean.class).newInstance(pos, url, !start);
+                return type.getConstructor(BlockPos.class, String.class, boolean.class)
+                        .newInstance(pos, url, !start || loop);
             } catch (NoSuchMethodException oldStop) {
                 if (start) throw oldStop;
                 return type.getConstructor(BlockPos.class, String.class).newInstance(pos, url);

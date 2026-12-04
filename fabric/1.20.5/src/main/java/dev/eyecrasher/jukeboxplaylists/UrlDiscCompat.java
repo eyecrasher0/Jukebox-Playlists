@@ -17,8 +17,6 @@ import org.slf4j.LoggerFactory;
 /** Server timing and stop packets for the optional URL disc mods. */
 public final class UrlDiscCompat {
     private static final Logger LOGGER = LoggerFactory.getLogger("jukebox-playlists");
-    private static final int DEFAULT_DURATION_SECONDS = 5 * 60;
-    private static final int MAX_DURATION_SECONDS = 60 * 60;
 
     private UrlDiscCompat() {}
 
@@ -36,7 +34,7 @@ public final class UrlDiscCompat {
     private static int ticks(CompoundTag data, String urlKey, String durationKey) {
         if (data == null || data.getString(urlKey).isBlank()) return 0;
         int seconds = data.getInt(durationKey);
-        return (seconds > 0 ? Math.min(seconds, MAX_DURATION_SECONDS) : DEFAULT_DURATION_SECONDS) * 20;
+        return UrlDiscPackets.durationTicks(seconds);
     }
 
     public static void syncListeners(JukeboxResync listeners, ServerLevel level, BlockPos pos,
@@ -45,7 +43,7 @@ public final class UrlDiscCompat {
         if (data == null) return;
         String url = data.getString("music_url");
         listeners.tick(level, pos, playing ? record : null, elapsed,
-                PlaybackAudience.HEARING_DISTANCE_SQUARED, restored,
+                PlaybackAudience.HEARING_DISTANCE_SQUARED, false, restored,
                 (player, offset) -> {
                     // The chunk may have stopped ticking before we could stop this listener's old stream.
                     VinUrl.send(player, pos, url, -1);

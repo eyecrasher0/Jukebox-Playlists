@@ -61,12 +61,17 @@ final class PlaylistPositions {
         return number(chunk, block, SLOT, -1);
     }
 
-    int elapsed(Chunk chunk, Block block) {
-        return number(chunk, block, ELAPSED, 0);
+    int elapsed(Chunk chunk, Block block, ItemStack record) {
+        YamlConfiguration saved = readRecord(readString(chunk, block, ELAPSED), record);
+        return saved == null ? 0 : Math.max(0, saved.getInt(ELAPSED));
     }
 
-    void elapsed(Chunk chunk, Block block, int elapsed) {
-        storeNumber(chunk, block, ELAPSED, elapsed, 0);
+    void elapsed(Chunk chunk, Block block, ItemStack record, int elapsed) {
+        writeRecord(chunk, block, ELAPSED, elapsed > 0 ? record : null, elapsed);
+    }
+
+    void clearElapsed(Chunk chunk, Block block) {
+        writeString(chunk, block, ELAPSED, null);
     }
 
     private int number(Chunk chunk, Block block, String property, int absent) {
@@ -82,29 +87,31 @@ final class PlaylistPositions {
     }
 
     boolean restorePending(Chunk chunk, Block block, ItemStack current) {
-        String saved;
-        if (container == null) {
-            saved = legacy.getProperty(legacyKey(block, PENDING));
-        } else {
-            Object data = ServerTasks.call(container, chunk);
-            Object positionKey = key(block, PENDING);
-            if ((Boolean) ServerTasks.call(has, data, positionKey, string)) {
-                saved = (String) ServerTasks.call(get, data, positionKey, string);
-            } else saved = null;
-        }
+        String saved = readString(chunk, block, PENDING);
         if (saved == null) return false;
-        if (current != null && matchesRecord(saved, current)) return true;
+        if (readRecord(saved, current) != null) return true;
         pending(chunk, block, null);
         return false;
     }
 
-    private static boolean matchesRecord(String saved, ItemStack current) {
+    private String readString(Chunk chunk, Block block, String property) {
+        if (container == null) {
+            return legacy.getProperty(legacyKey(block, property));
+        }
+        Object data = ServerTasks.call(container, chunk);
+        Object positionKey = key(block, property);
+        return (Boolean) ServerTasks.call(has, data, positionKey, string)
+                ? (String) ServerTasks.call(get, data, positionKey, string) : null;
+    }
+
+    private static YamlConfiguration readRecord(String saved, ItemStack current) {
+        if (saved == null || current == null) return null;
         YamlConfiguration data = new YamlConfiguration();
         try {
             data.loadFromString(saved);
-            return current.equals(data.getItemStack("record"));
+            return current.equals(data.getItemStack("record")) ? data : null;
         } catch (InvalidConfigurationException | IllegalArgumentException invalid) {
-            return false;
+            return null;
         }
     }
 
@@ -124,17 +131,26 @@ final class PlaylistPositions {
     }
 
     void pending(Chunk chunk, Block block, ItemStack record) {
+        writeRecord(chunk, block, PENDING, record, 0);
+    }
+
+    private void writeRecord(Chunk chunk, Block block, String property, ItemStack record, int elapsed) {
         String encoded = null;
         if (record != null) {
             YamlConfiguration data = new YamlConfiguration();
             data.set("record", record);
+            if (elapsed > 0) data.set(ELAPSED, elapsed);
             encoded = data.saveToString();
         }
+        writeString(chunk, block, property, encoded);
+    }
+
+    private void writeString(Chunk chunk, Block block, String property, String encoded) {
         if (container == null) {
-            storeLegacy(block, PENDING, encoded);
+            storeLegacy(block, property, encoded);
         } else {
             Object data = ServerTasks.call(container, chunk);
-            Object positionKey = key(block, PENDING);
+            Object positionKey = key(block, property);
             if (encoded == null) ServerTasks.call(remove, data, positionKey);
             else ServerTasks.call(set, data, positionKey, string, encoded);
         }
@@ -142,7 +158,7 @@ final class PlaylistPositions {
 
     void clear(Chunk chunk, Block block) {
         store(chunk, block, -1);
-        elapsed(chunk, block, 0);
+        clearElapsed(chunk, block);
         pending(chunk, block, null);
     }
 

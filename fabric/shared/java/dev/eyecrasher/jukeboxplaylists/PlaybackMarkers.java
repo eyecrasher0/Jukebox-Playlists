@@ -9,13 +9,14 @@ public final class PlaybackMarkers {
     private Object position;
     private int saved;
     private int active;
+    private float pitch = 1.0f;
 
     public static int encode(int tick) {
         return ENCODED_START + tick;
     }
 
     public boolean begin(Object source, Object pos, int event, int data) {
-        active = 0;
+        end();
         boolean play = event == PlaybackAudience.PLAY_EVENT || event == 1005;
         boolean encoded = play && data < 0;
         if (event == PlaybackAudience.SEEK_EVENT || encoded) {
@@ -36,6 +37,14 @@ public final class PlaybackMarkers {
         return active > 0;
     }
 
+    public float pitch() {
+        return pitch;
+    }
+
+    public void capturePitch(float pitch) {
+        if (seeking()) this.pitch = pitch;
+    }
+
     public int consume() {
         int ticks = active;
         end();
@@ -44,5 +53,6 @@ public final class PlaybackMarkers {
 
     public void end() {
         active = 0;
+        pitch = 1.0f;
     }
 }

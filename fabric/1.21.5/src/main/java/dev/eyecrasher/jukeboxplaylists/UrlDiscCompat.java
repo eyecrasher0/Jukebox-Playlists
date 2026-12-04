@@ -17,8 +17,6 @@ import org.slf4j.LoggerFactory;
 /** Server timing and stop packets for the optional URL disc mods. */
 public final class UrlDiscCompat {
     private static final Logger LOGGER = LoggerFactory.getLogger("jukebox-playlists");
-    private static final int DEFAULT_DURATION_SECONDS = 5 * 60;
-    private static final int MAX_DURATION_SECONDS = 60 * 60;
 
     private UrlDiscCompat() {}
 
@@ -29,28 +27,29 @@ public final class UrlDiscCompat {
         if (id == null || !id.getPath().equals("custom_record")) return -1;
         return switch (id.getNamespace()) {
             case "vinurl" -> {
-                CompoundTag data = vinUrlData(stack, stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag());
-                yield ticks(data, data.contains("music_url") ? "music_url" : "url", "duration");
+                VinUrlAudio audio = vinUrlAudio(stack);
+                yield audio.url().isBlank() ? 0 : UrlDiscPackets.durationTicks(audio.seconds());
             }
             default -> -1;
         };
     }
 
-    private static int ticks(CompoundTag data, String urlKey, String durationKey) {
-        if (data == null || data.getStringOr(urlKey, "").isBlank()) return 0;
-        int seconds = data.getIntOr(durationKey, 0);
-        return (seconds > 0 ? Math.min(seconds, MAX_DURATION_SECONDS) : DEFAULT_DURATION_SECONDS) * 20;
-    }
+    private record VinUrlAudio(String url, int seconds) {}
 
-    private static CompoundTag vinUrlData(ItemStack stack, CompoundTag customData) {
-        if (customData.contains("music_url")) return customData;
+    private static VinUrlAudio vinUrlAudio(ItemStack stack) {
+        CompoundTag customData = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+        if (customData.contains("music_url")) return readAudio(customData, "music_url");
         for (TypedDataComponent<?> component : stack.getComponents()) {
             var id = BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(component.type());
             if (id != null && id.getNamespace().equals("vinurl") && id.getPath().equals("audio_data")) {
-                return encode(component);
+                return readAudio(encode(component), "url");
             }
         }
-        return customData;
+        return readAudio(customData, "music_url");
+    }
+
+    private static VinUrlAudio readAudio(CompoundTag data, String urlKey) {
+        return new VinUrlAudio(data.getStringOr(urlKey, ""), data.getIntOr("duration", 0));
     }
 
     private static <T> CompoundTag encode(TypedDataComponent<T> component) {
@@ -63,11 +62,9 @@ public final class UrlDiscCompat {
 
     public static void syncListeners(JukeboxResync listeners, ServerLevel level, BlockPos pos,
             ItemStack record, long elapsed, boolean playing, boolean restored) {
-        CompoundTag data = vinUrlData(record, record.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag());
-        String key = data.contains("music_url") ? "music_url" : "url";
-        String url = data.getStringOr(key, "");
+        String url = vinUrlAudio(record).url();
         listeners.tick(level, pos, playing ? record : null, elapsed,
-                PlaybackAudience.HEARING_DISTANCE_SQUARED, restored,
+                PlaybackAudience.HEARING_DISTANCE_SQUARED, true, restored,
                 (player, offset) -> {
                     // The chunk may have stopped ticking before we could stop this listener's old stream.
                     UrlDiscPackets.vinUrl(player, pos, url, -1);
