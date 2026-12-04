@@ -4,6 +4,7 @@
 
 - Preserve the current disc and elapsed playback when the jukebox chunk unloads.
 - Resume sound for returning players. Clients with the mod can seek to the saved position.
+- Keep the full playback position for ordinary and datapack tracks longer than an hour.
 
 ## 1.1.2
 

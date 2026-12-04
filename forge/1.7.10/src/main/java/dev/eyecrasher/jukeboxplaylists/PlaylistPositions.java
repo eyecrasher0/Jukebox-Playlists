@@ -1,5 +1,7 @@
 package dev.eyecrasher.jukeboxplaylists;
 
+import net.minecraft.block.BlockJukebox.TileEntityJukebox;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
@@ -30,12 +32,16 @@ public final class PlaylistPositions extends WorldSavedData {
         return state != null && state.slots.hasKey(key) ? state.slots.getInteger(key) : -1;
     }
 
-    static long elapsed(WorldServer world, TileEntity box) {
+    static long elapsed(WorldServer world, TileEntityJukebox box) {
         PlaylistPositions state = state(world, false);
-        return state == null ? 0 : state.playback.getLong(key(box.xCoord, box.yCoord, box.zCoord));
+        if (state == null) return 0;
+        NBTTagCompound saved = state.playback.getCompoundTag(key(box.xCoord, box.yCoord, box.zCoord));
+        ItemStack record = ItemStack.loadItemStackFromNBT(saved.getCompoundTag("record"));
+        return record != null && ItemStack.areItemStacksEqual(record, box.func_145856_a())
+                ? Math.max(0, saved.getLong("elapsed")) : 0;
     }
 
-    static void elapsed(WorldServer world, TileEntity box, long time) {
+    static void elapsed(WorldServer world, TileEntityJukebox box, long time) {
         PlaylistPositions state = state(world, time > 0);
         if (state == null) return;
         String where = key(box.xCoord, box.yCoord, box.zCoord);
@@ -43,7 +49,12 @@ public final class PlaylistPositions extends WorldSavedData {
             if (!state.playback.hasKey(where)) return;
             state.playback.removeTag(where);
         } else {
-            state.playback.setLong(where, time);
+            NBTTagCompound saved = state.playback.getCompoundTag(where);
+            if (time == 1 || !saved.hasKey("record")) {
+                saved.setTag("record", box.func_145856_a().copy().writeToNBT(new NBTTagCompound()));
+                state.playback.setTag(where, saved);
+            }
+            saved.setLong("elapsed", time);
         }
         state.markDirty();
     }
