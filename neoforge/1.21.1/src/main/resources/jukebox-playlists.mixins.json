@@ -14,11 +14,11 @@
   "client": [
     "PlaylistLevelEventMixin",
     "PlaylistSoundMixin",
+    "PlaylistChannelMixin",
     "PlaylistStreamMixin",
     "PlaylistUrlFileSoundMixin",
     "PlaylistVinUrlCueMixin",
-    "PlaylistVinUrlDownloadCueMixin",
-    "PlaylistUrlSoundMixin"
+    "PlaylistVinUrlDownloadCueMixin"
   ],
   "injectors": {
     "defaultRequire": 1
