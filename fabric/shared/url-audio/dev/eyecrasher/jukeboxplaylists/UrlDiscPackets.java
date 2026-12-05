@@ -47,8 +47,12 @@ final class UrlDiscPackets {
         }
     }
 
-    static void stopVinUrl(ServerLevel level, BlockPos pos, String url) {
-        for (ServerPlayer player : level.players()) vinUrl(player, pos, url, -1, false);
+    static boolean stopVinUrl(ServerPlayer player, BlockPos pos) {
+        return vinUrl(player, pos, "", -1, false);
+    }
+
+    static void stopVinUrl(ServerLevel level, BlockPos pos) {
+        for (ServerPlayer player : level.players()) stopVinUrl(player, pos);
     }
 
     static boolean vinUrlAtCenter() {
@@ -89,14 +93,14 @@ final class UrlDiscPackets {
         try {
             Constructor<?> tagged = start ? type.getConstructor(BlockPos.class, int.class, String.class)
                     : type.getConstructor(BlockPos.class, int.class, String.class, boolean.class);
-            return start ? tagged.newInstance(pos, -1, url) : tagged.newInstance(pos, -1, url, true);
+            return start ? tagged.newInstance(pos, -1, url) : tagged.newInstance(pos, -1, "", false);
         } catch (NoSuchMethodException oldVersion) {
             try {
                 return type.getConstructor(BlockPos.class, String.class, boolean.class)
-                        .newInstance(pos, url, !start || loop);
+                        .newInstance(pos, start ? url : "", start && loop);
             } catch (NoSuchMethodException oldStop) {
                 if (start) throw oldStop;
-                return type.getConstructor(BlockPos.class, String.class).newInstance(pos, url);
+                return type.getConstructor(BlockPos.class, String.class).newInstance(pos, "");
             }
         }
     }

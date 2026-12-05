@@ -32,7 +32,7 @@ public final class UrlDiscCompat {
     }
 
     private static int ticks(CompoundTag data, String urlKey, String durationKey) {
-        if (data == null || data.getString(urlKey).isBlank()) return 0;
+        if (data.getString(urlKey).isBlank()) return 0;
         int seconds = data.getInt(durationKey);
         return UrlDiscPackets.durationTicks(seconds);
     }

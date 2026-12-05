@@ -62,13 +62,13 @@ public final class UrlDiscCompat {
                 UrlDiscPackets.vinUrlAtCenter(), restored,
                 (player, offset) -> {
                     // The chunk may have stopped ticking before we could stop this listener's old stream.
-                    UrlDiscPackets.vinUrl(player, pos, audio.url(), -1, false);
+                    UrlDiscPackets.stopVinUrl(player, pos);
                     UrlDiscPackets.vinUrl(player, pos, audio.url(), offset, audio.loop());
                 },
-                player -> UrlDiscPackets.vinUrl(player, pos, audio.url(), -1, false));
+                player -> UrlDiscPackets.stopVinUrl(player, pos));
     }
 
     public static void stop(Level level, BlockPos pos, ItemStack record) {
-        UrlDiscPackets.stopVinUrl((ServerLevel) level, pos, vinUrlAudio(record).url());
+        UrlDiscPackets.stopVinUrl((ServerLevel) level, pos);
     }
 }

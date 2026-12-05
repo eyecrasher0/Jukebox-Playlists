@@ -64,14 +64,16 @@ public final class UrlDiscCompat {
             UrlDiscPackets.musicBox(player, pos, url, distance, pitch, offset);
             return;
         }
-        if (UrlDiscPackets.vinUrl(player, pos, url, offset, loop)) return;
+        boolean sent = offset < 0 ? UrlDiscPackets.stopVinUrl(player, pos)
+                : UrlDiscPackets.vinUrl(player, pos, url, offset, loop);
+        if (sent) return;
         VinUrl.send(player, pos, url, offset);
     }
 
     public static void stop(Level level, BlockPos pos, ItemStack record) {
         switch (BuiltInRegistries.ITEM.getKey(record.getItem()).getNamespace()) {
             case "musicbox" -> MusicBox.stop(level, pos);
-            case "vinurl" -> VinUrl.stop(level, pos, record);
+            case "vinurl" -> VinUrl.stop(level, pos);
         }
     }
 
@@ -109,30 +111,10 @@ public final class UrlDiscCompat {
             ServerPlayNetworking.send(player, CHANNEL, message);
         }
 
-        static void stop(Level level, BlockPos pos, ItemStack record) {
-            if (stopViaApi(level, pos, record)) return;
+        static void stop(Level level, BlockPos pos) {
             for (ServerPlayer player : ((ServerLevel) level).players()) {
-                send(player, pos, "", -1);
+                if (!UrlDiscPackets.stopVinUrl(player, pos)) send(player, pos, "", -1);
             }
-        }
-
-        private static boolean unavailable;
-
-        // VinURL 2.x replaced the raw play_sound packet with a playback API.
-        private static boolean stopViaApi(Level level, BlockPos pos, ItemStack record) {
-            if (unavailable) return false;
-            try {
-                Class.forName("com.vinurl.api.VinURLSound")
-                        .getMethod("stop", Level.class, ItemStack.class, BlockPos.class, boolean.class)
-                        .invoke(null, level, record, pos, true);
-                return true;
-            } catch (ClassNotFoundException oldVersion) {
-                unavailable = true;
-            } catch (ReflectiveOperationException | LinkageError failure) {
-                unavailable = true;
-                LOGGER.warn("Could not stop VinURL jukebox audio", failure);
-            }
-            return false;
         }
     }
 }

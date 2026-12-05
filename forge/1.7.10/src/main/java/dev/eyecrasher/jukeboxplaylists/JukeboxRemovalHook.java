@@ -31,20 +31,35 @@ public final class JukeboxRemovalHook implements IFMLLoadingPlugin, IClassTransf
             @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
                 MethodVisitor method = super.visitMethod(access, name, descriptor, signature, exceptions);
-                if (!("func_149749_a".equals(name) || "breakBlock".equals(name))
-                        || !"(Lnet/minecraft/world/World;IIILnet/minecraft/block/Block;I)V".equals(descriptor)) return method;
+                boolean breaking = ("func_149749_a".equals(name) || "breakBlock".equals(name))
+                        && "(Lnet/minecraft/world/World;IIILnet/minecraft/block/Block;I)V".equals(descriptor);
+                boolean changingRecord = ("func_149926_b".equals(name)
+                        && "(Lnet/minecraft/world/World;IIILnet/minecraft/item/ItemStack;)V".equals(descriptor))
+                        || ("func_149925_e".equals(name) && "(Lnet/minecraft/world/World;III)V".equals(descriptor));
+                if (!breaking && !changingRecord) return method;
                 return new MethodVisitor(Opcodes.ASM5, method) {
                     @Override
-                    public void visitInsn(int opcode) {
-                        if (opcode == Opcodes.RETURN) {
-                            visitVarInsn(Opcodes.ALOAD, 1);
-                            visitVarInsn(Opcodes.ILOAD, 2);
-                            visitVarInsn(Opcodes.ILOAD, 3);
-                            visitVarInsn(Opcodes.ILOAD, 4);
-                            visitMethodInsn(Opcodes.INVOKESTATIC, "dev/eyecrasher/jukeboxplaylists/PlaylistPositions",
-                                    "removed", "(Lnet/minecraft/world/World;III)V", false);
+                    public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean itf) {
+                        super.visitMethodInsn(opcode, owner, name, descriptor, itf);
+                        if (changingRecord && "net/minecraft/block/BlockJukebox$TileEntityJukebox".equals(owner)
+                                && "func_145857_a".equals(name) && "(Lnet/minecraft/item/ItemStack;)V".equals(descriptor)) {
+                            notifyPositions("changedRecord");
                         }
+                    }
+
+                    @Override
+                    public void visitInsn(int opcode) {
+                        if (breaking && opcode == Opcodes.RETURN) notifyPositions("removed");
                         super.visitInsn(opcode);
+                    }
+
+                    private void notifyPositions(String hook) {
+                        visitVarInsn(Opcodes.ALOAD, 1);
+                        visitVarInsn(Opcodes.ILOAD, 2);
+                        visitVarInsn(Opcodes.ILOAD, 3);
+                        visitVarInsn(Opcodes.ILOAD, 4);
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC, "dev/eyecrasher/jukeboxplaylists/PlaylistPositions",
+                                hook, "(Lnet/minecraft/world/World;III)V", false);
                     }
                 };
             }

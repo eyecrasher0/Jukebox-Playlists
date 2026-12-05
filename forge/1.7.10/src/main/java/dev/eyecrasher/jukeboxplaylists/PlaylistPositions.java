@@ -63,6 +63,12 @@ public final class PlaylistPositions extends WorldSavedData {
         if (!box.isInvalid()) store(world, key(box.xCoord, box.yCoord, box.zCoord), slot);
     }
 
+    public static void changedRecord(World world, int x, int y, int z) {
+        if (!(world instanceof WorldServer)) return;
+        TileEntity tile = world.getTileEntity(x, y, z);
+        if (tile instanceof TileEntityJukebox) elapsed((WorldServer) world, (TileEntityJukebox) tile, 0);
+    }
+
     public static void removed(World world, int x, int y, int z) {
         if (!(world instanceof WorldServer)) return;
         String where = key(x, y, z);

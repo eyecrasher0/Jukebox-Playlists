@@ -724,7 +724,7 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
                     access.savePlayhead(block);
                     tickPlayback(box, current, access.elapsed(box));
                     setPending(chunk, block, null);
-                } else if (reattached && !advancePending && position != -1) {
+                } else if (reattached && !resume && !advancePending && position != -1) {
                     resume = false;
                     access.start(box);
                     if (access.playing(box)) captureCue(block, current);

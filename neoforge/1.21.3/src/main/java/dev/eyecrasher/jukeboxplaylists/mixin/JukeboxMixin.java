@@ -9,6 +9,7 @@ import dev.eyecrasher.jukeboxplaylists.LazoDiscsCompat;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.JukeboxSong;
 import net.minecraft.world.item.JukeboxSongPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
@@ -129,6 +130,13 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
         ItemStack current = playlist$current();
         playlist$restored = !current.isEmpty();
         boolean pending = tag.getInt("jukebox_playlists:advance_pending") != 0 && !current.isEmpty();
+        if (!pending && !current.isEmpty() && !LazoDiscsCompat.isCustom(current)
+                && !((JukeboxBlockEntity) (Object) this).getSongPlayer().isPlaying()) {
+            long saved = tag.contains("ticks_since_song_started") ? tag.getLong("ticks_since_song_started") : -1;
+            if (saved >= 0) {
+                pending = JukeboxSong.fromStack(registries, current).filter(song -> song.value().hasFinished(saved)).isPresent();
+            }
+        }
         playlist$advanceDelay = pending ? (LazoDiscsCompat.isCustom(current) ? 20 : 0) : -1;
         playlist$finishedItem = pending ? current : ItemStack.EMPTY;
         playlist$finishedCount = pending ? current.getCount() : 0;
