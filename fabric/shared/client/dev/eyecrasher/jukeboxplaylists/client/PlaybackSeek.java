@@ -58,13 +58,23 @@ public final class PlaybackSeek {
 
     public static synchronized void beginUrl(BlockPos pos, int event, boolean play) {
         URL_START.remove();
-        updateUrlLevel(Minecraft.getInstance().level);
-        if (pos == null) return;
-        UrlSeek seek = URL_SEEKS.get(pos);
-        if (seek == null) return;
-        if (!play || seek.event != event || seek.accepted || System.nanoTime() - seek.expires >= 0) {
+        Object level = Minecraft.getInstance().level;
+        updateUrlLevel(level);
+        if (pos == null || level == null) return;
+        if (!play) {
             URL_SEEKS.remove(pos);
             return;
+        }
+        long now = System.nanoTime();
+        UrlSeek seek = URL_SEEKS.get(pos);
+        if (seek == null || seek.event != event || seek.accepted || now - seek.expires >= 0) {
+            if (event != PlaybackAudience.URL_SEEK_EVENT) {
+                URL_SEEKS.remove(pos);
+                return;
+            }
+            // VinURL's original server cue precedes any playlist seek marker.
+            seek = new UrlSeek(pos, event, 0, now + 120_000_000_000L);
+            URL_SEEKS.put(pos, seek);
         }
         seek.accepted = true;
         URL_START.set(seek);
@@ -170,12 +180,8 @@ public final class PlaybackSeek {
         MARKERS.end();
     }
 
-    public static AudioStream seek(AudioStream stream, int ticks) {
-        return skipFrames(stream, ticks, 1.0f);
-    }
-
     public static AudioStream seekAtPitch(AudioStream stream, int ticks, float pitch) {
-        return pitch == 1.0f ? seek(stream, ticks) : skipFrames(stream, ticks, pitch);
+        return skipFrames(stream, ticks, pitch);
     }
 
     private static AudioStream skipFrames(AudioStream stream, int ticks, float pitch) {

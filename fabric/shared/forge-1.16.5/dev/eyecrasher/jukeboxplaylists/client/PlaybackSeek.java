@@ -37,12 +37,8 @@ public final class PlaybackSeek {
         MARKERS.end();
     }
 
-    public static IAudioStream seek(IAudioStream stream, int ticks) {
-        return skipFrames(stream, ticks, 1.0f);
-    }
-
     public static IAudioStream seekAtPitch(IAudioStream stream, int ticks, float pitch) {
-        return pitch == 1.0f ? seek(stream, ticks) : skipFrames(stream, ticks, pitch);
+        return skipFrames(stream, ticks, pitch);
     }
 
     private static IAudioStream skipFrames(IAudioStream stream, int ticks, float pitch) {

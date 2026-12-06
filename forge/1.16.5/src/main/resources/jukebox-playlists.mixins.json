@@ -18,6 +18,7 @@
     "PlaylistLevelEventMixin",
     "PlaylistSoundMixin",
     "PlaylistChannelMixin",
+    "PlaylistChannelStateMixin",
     "PlaylistStreamMixin"
   ],
   "injectors": {

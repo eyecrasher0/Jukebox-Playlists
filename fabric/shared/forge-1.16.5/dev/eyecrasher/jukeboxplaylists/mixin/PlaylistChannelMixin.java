@@ -16,6 +16,8 @@ abstract class PlaylistChannelMixin {
     @Redirect(method = "execute", at = @At(value = "INVOKE",
             target = "Ljava/util/concurrent/Executor;execute(Ljava/lang/Runnable;)V"))
     private void jukeboxPlaylists$guard(Executor executor, Runnable operation) {
-        executor.execute(PendingStream.guard(operation, () -> channel != null));
+        executor.execute(PendingStream.guard(operation, () -> channel != null, () -> {
+            if (channel != null) ((PendingStream.Source) (Object) channel).playlist$retire();
+        }));
     }
 }

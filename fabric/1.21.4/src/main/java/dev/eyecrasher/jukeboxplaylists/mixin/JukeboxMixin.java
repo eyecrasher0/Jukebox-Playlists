@@ -35,6 +35,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class JukeboxMixin implements PlaylistJukebox {
     @Unique private JukeboxResync playlist$resync;
     @Unique private boolean playlist$restored;
+    @Unique private ItemStack playlist$urlRecord = ItemStack.EMPTY;
     @Unique private int playlist$cursor = -1;
     @Unique private int playlist$advanceDelay = -1;
     @Unique private ItemStack playlist$finishedItem = ItemStack.EMPTY;
@@ -94,8 +95,16 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
     private boolean playlist$tickUrlDisc(JukeboxBlockEntity jukebox, Level level, ItemStack record) {
         int duration = UrlDiscCompat.durationTicks(record);
         BlockPos pos = jukebox.getBlockPos();
-        if (duration < 0 || !Playlists.hasPlaylist(level, pos)
-                && (playlist$resync == null || !playlist$resync.tracks(record))) return false;
+        if (playlist$urlRecord != record) playlist$urlRecord = ItemStack.EMPTY;
+        if (duration < 0) return false;
+        if (Playlists.hasPlaylist(level, pos)) {
+            if (playlist$urlRecord != record) {
+                playlist$urlRecord = record;
+                jukebox.setChanged();
+            }
+        } else if (playlist$urlRecord != record) {
+            return false;
+        }
         if (playlist$hasCompletion(record)) return true;
 
         // URL disc listeners play the audio locally. Use the saved duration or a
@@ -122,7 +131,7 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
         int urlDuration = custom ? -1 : UrlDiscCompat.durationTicks(record);
         boolean active = !custom && !record.isEmpty() && playlist$advanceDelay < 0
                 && player.isPlaying();
-        boolean playing = active && Playlists.hasPlaylist(level, pos);
+        boolean playing = active && (record == playlist$urlRecord || Playlists.hasPlaylist(level, pos));
         boolean detached = active && !playing && playlist$resync != null && playlist$resync.release(record);
         if (playing || detached) level.getChunkAt(pos).markUnsaved();
         if (detached) return;
@@ -172,6 +181,8 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
         playlist$cursor = tag.contains("playlist_position") ? tag.getInt("playlist_position") : -1;
         ItemStack current = playlist$current();
         playlist$restored = !current.isEmpty();
+        playlist$urlRecord = tag.getInt("jukebox_playlists:url_record") != 0
+                && !current.isEmpty() && UrlDiscCompat.durationTicks(current) >= 0 ? current : ItemStack.EMPTY;
         boolean pending = tag.getInt("jukebox_playlists:advance_pending") != 0 && !current.isEmpty();
         if (!pending && !current.isEmpty() && !LazoDiscsCompat.isCustom(current)
                 && !((JukeboxBlockEntity) (Object) this).getSongPlayer().isPlaying()) {
@@ -193,5 +204,8 @@ public abstract class JukeboxMixin implements PlaylistJukebox {
         if (level == null || Platform.isClient(level)) return;
         if (playlist$cursor >= 0) tag.putInt("playlist_position", playlist$cursor);
         if (playlist$hasCompletion(playlist$current())) tag.putInt("jukebox_playlists:advance_pending", 1);
+        if (!playlist$urlRecord.isEmpty() && playlist$urlRecord == playlist$current()) {
+            tag.putInt("jukebox_playlists:url_record", 1);
+        }
     }
 }

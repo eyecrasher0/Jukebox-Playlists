@@ -5,10 +5,10 @@
 - Preserve the current disc and elapsed playback when the jukebox chunk unloads.
 - Resume sound for returning players. Clients with the mod can seek to the saved position.
 - Keep the full playback position for tracks longer than an hour, including recorded VinURL discs.
-- Let the current disc finish after the playlist chest is removed.
+- Let the current disc finish after the playlist chest is removed, and preserve the queue through chunk reloads while detached.
 - Resume VinURL 1.6.2 discs on Fabric for Minecraft 1.21 and 1.21.1.
 - Preserve Music Box disc settings on resume and prevent a late download from restarting a replaced recording.
-- Advance the queue when the saved disc has already finished, and close decoded audio when playback is stopped.
+- Advance the queue when the saved disc has already finished and release the audio stream and channel when playback is stopped.
 - Stop VinURL audio at the jukebox without canceling a shared download.
 - Start a fresh disc at the beginning when it is reinserted on Forge 1.7.10.
 

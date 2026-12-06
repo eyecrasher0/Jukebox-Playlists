@@ -15,6 +15,7 @@
     "PlaylistLevelEventMixin",
     "PlaylistSoundMixin",
     "PlaylistChannelMixin",
+    "PlaylistChannelStateMixin",
     "PlaylistStreamMixin",
     "PlaylistUrlFileSoundMixin",
     "PlaylistVinUrlCueMixin",

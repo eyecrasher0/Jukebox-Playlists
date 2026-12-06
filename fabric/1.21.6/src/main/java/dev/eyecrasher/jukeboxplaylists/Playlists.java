@@ -31,7 +31,7 @@ public final class Playlists {
             return false;
         }
         if (!(containerEntity instanceof Container)) {
-            return true;
+            return false;
         }
         Container chest = (Container) containerEntity;
         int size = chest.getContainerSize();

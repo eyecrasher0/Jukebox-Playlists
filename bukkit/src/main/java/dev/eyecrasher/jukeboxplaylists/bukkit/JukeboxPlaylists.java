@@ -687,10 +687,14 @@ public final class JukeboxPlaylists extends JavaPlugin implements Listener {
                 long duration = nativeTiming || current == null ? 0 : JukeboxAccess.duration(current);
                 boolean playing = current != null && !advancePending
                         && (nativeTiming ? access.playing(box) : duration <= 0 || elapsed < duration);
-                if (!playing || !audience.release(previous)) {
+                if (!playing) {
+                    if (current != null && audience.tracks(previous)) setPending(chunk, block, current);
                     stopListeners(block);
-                } else if (!nativeTiming && ++elapsed % 20 == 0) {
-                    saveElapsed(chunk, block);
+                } else if (audience.release(previous)) {
+                    if (nativeTiming) access.savePlayhead(block);
+                    else if (++elapsed % 20 == 0) saveElapsed(chunk, block);
+                } else {
+                    stopListeners(block);
                 }
                 return;
             }

@@ -2,50 +2,83 @@ package dev.eyecrasher.jukeboxplaylists;
 
 import java.io.Closeable;
 import java.io.IOException;
-import java.util.concurrent.CompletionException;
 import java.util.function.BooleanSupplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /** Carries a decoded stream through SoundEngine's synchronous channel submission. */
 public final class PendingStream {
+    private static final Logger LOGGER = Logger.getLogger("jukebox-playlists");
     private static final ThreadLocal<PendingStream> SUBMITTING = new ThreadLocal<>();
-    private final Closeable stream;
-    private final BooleanSupplier claim;
+    private Closeable stream;
+    private boolean cancelled;
+    private BooleanSupplier claim;
     private boolean queued;
 
-    private PendingStream(Closeable stream, BooleanSupplier claim) {
-        this.stream = stream;
+    public void submit(Closeable decoded, BooleanSupplier claim, Runnable operation) {
+        synchronized (this) {
+            if (!cancelled) {
+                stream = decoded;
+                decoded = null;
+            }
+        }
+        close(decoded);
         this.claim = claim;
-    }
-
-    public static void submit(Closeable stream, BooleanSupplier claim, Runnable operation) {
-        PendingStream pending = new PendingStream(stream, claim);
-        SUBMITTING.set(pending);
+        PendingStream previous = SUBMITTING.get();
+        SUBMITTING.set(this);
         try {
             operation.run();
         } finally {
-            SUBMITTING.remove();
-            if (!pending.queued) {
+            if (previous == null) SUBMITTING.remove();
+            else SUBMITTING.set(previous);
+            if (!queued) {
                 claim.getAsBoolean();
-                pending.close();
+                cancel();
             }
         }
     }
 
-    public static Runnable guard(Runnable operation, BooleanSupplier channelOpen) {
+    public static Runnable guard(Runnable operation, BooleanSupplier channelOpen, Runnable retire) {
         PendingStream pending = SUBMITTING.get();
         if (pending == null) return operation;
         pending.queued = true;
         return () -> {
-            if (pending.claim.getAsBoolean() && channelOpen.getAsBoolean()) operation.run();
-            else pending.close();
+            boolean current = pending.claim.getAsBoolean();
+            if (current && channelOpen.getAsBoolean() && pending.transfer()) {
+                operation.run();
+            } else {
+                retire.run();
+                pending.cancel();
+            }
         };
     }
 
-    private void close() {
+    public void cancel() {
+        Closeable abandoned;
+        synchronized (this) {
+            cancelled = true;
+            abandoned = stream;
+            stream = null;
+        }
+        close(abandoned);
+    }
+
+    private synchronized boolean transfer() {
+        if (cancelled) return false;
+        stream = null;
+        return true;
+    }
+
+    public interface Source {
+        void playlist$retire();
+    }
+
+    private static void close(Closeable stream) {
+        if (stream == null) return;
         try {
             stream.close();
         } catch (IOException failure) {
-            throw new CompletionException(failure);
+            LOGGER.log(Level.WARNING, "Could not close a canceled record stream", failure);
         }
     }
 }
